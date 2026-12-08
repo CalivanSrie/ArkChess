@@ -324,10 +324,21 @@ pub fn first_missing(required: CpuMasks, missing: CpuMasks) -> Option<Feature> {
     None
 }
 
+const UNSUPPORTED_HEAD: &[u8] = b"ArkChess cannot run on this CPU: the build uses ";
+const UNSUPPORTED_TAIL: &[u8] = b" instructions, which this CPU lacks (x86-64-v3 builds need AVX2, BMI2 and FMA).\nUse the generic x86-64 build instead, or rebuild with RUSTFLAGS=\"-C target-cpu=x86-64\" cargo build --release.\n";
+
+pub const fn unsupported_parts(missing: Feature) -> [&'static [u8]; 3] {
+    [
+        UNSUPPORTED_HEAD,
+        missing.name().as_bytes(),
+        UNSUPPORTED_TAIL,
+    ]
+}
+
 pub fn write_unsupported<W: Write>(out: &mut W, missing: Feature) -> io::Result<()> {
-    out.write_all(b"ArkChess cannot run on this CPU: the build uses ")?;
-    out.write_all(missing.name().as_bytes())?;
-    out.write_all(b" instructions, which this CPU lacks (x86-64-v3 builds need AVX2, BMI2 and FMA).\nUse the generic x86-64 build instead, or rebuild with RUSTFLAGS=\"-C target-cpu=x86-64\" cargo build --release.\n")?;
+    for part in unsupported_parts(missing) {
+        out.write_all(part)?;
+    }
     out.flush()
 }
 
@@ -338,17 +349,96 @@ fn exit_unsupported(missing: Feature) -> ! {
     process::exit(UNSUPPORTED_CPU_EXIT_CODE);
 }
 
+#[cfg(target_arch = "x86_64")]
+fn unsupported_feature() -> Option<Feature> {
+    let missing = missing_masks(read_cpu(), REQUIRED_BY_BUILD);
+    if missing.any() {
+        first_missing(REQUIRED_BY_BUILD, missing)
+    } else {
+        None
+    }
+}
+
 #[inline(never)]
 pub fn ensure_supported() {
     #[cfg(target_arch = "x86_64")]
     {
-        let missing = missing_masks(read_cpu(), REQUIRED_BY_BUILD);
-        if missing.any() {
-            if let Some(feature) = first_missing(REQUIRED_BY_BUILD, missing) {
-                exit_unsupported(feature);
-            }
+        if let Some(feature) = unsupported_feature() {
+            exit_unsupported(feature);
         }
     }
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const SYS_WRITE: usize = 1;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const SYS_EXIT_GROUP: usize = 231;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const EINTR: isize = -4;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const STDERR_FD: i32 = 2;
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn raw_write(fd: i32, bytes: &[u8]) -> isize {
+    let ret: isize;
+    unsafe {
+        core::arch::asm!(
+            "syscall",
+            inlateout("rax") SYS_WRITE as isize => ret,
+            in("rdi") fd as isize,
+            in("rsi") bytes.as_ptr(),
+            in("rdx") bytes.len(),
+            lateout("rcx") _,
+            lateout("r11") _,
+            options(nostack),
+        );
+    }
+    ret
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn raw_write_all(fd: i32, mut bytes: &[u8]) -> bool {
+    while !bytes.is_empty() {
+        let n = raw_write(fd, bytes);
+        if n == EINTR {
+            continue;
+        }
+        if n <= 0 {
+            return false;
+        }
+        bytes = &bytes[(n as usize).min(bytes.len())..];
+    }
+    true
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn raw_write_unsupported(fd: i32, missing: Feature) -> bool {
+    for part in unsupported_parts(missing) {
+        if !raw_write_all(fd, part) {
+            return false;
+        }
+    }
+    true
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn raw_exit_group(code: i32) -> ! {
+    unsafe {
+        core::arch::asm!(
+            "syscall",
+            in("rax") SYS_EXIT_GROUP,
+            in("rdi") code as isize,
+            options(noreturn, nostack),
+        );
+    }
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cold]
+#[inline(never)]
+fn early_exit_unsupported(missing: Feature) -> ! {
+    let _ = raw_write_unsupported(STDERR_FD, missing);
+    raw_exit_group(UNSUPPORTED_CPU_EXIT_CODE)
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -359,7 +449,9 @@ static EARLY_CPU_CHECK: extern "C" fn() = early_cpu_check;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[inline(never)]
 extern "C" fn early_cpu_check() {
-    ensure_supported();
+    if let Some(feature) = unsupported_feature() {
+        early_exit_unsupported(feature);
+    }
 }
 
 #[cfg(test)]
@@ -607,5 +699,53 @@ mod tests {
         assert!(text.contains("target-cpu=x86-64\""), "{}", text);
         assert!(text.ends_with('\n'));
         assert!(write_unsupported(&mut crate::output::ClosedPipe, Feature::Avx2).is_err());
+    }
+
+    #[test]
+    fn unsupported_parts_match_written_message_for_every_feature() {
+        for f in Feature::ALL {
+            let mut written = Vec::new();
+            write_unsupported(&mut written, f).unwrap();
+            let expected = format!(
+                "ArkChess cannot run on this CPU: the build uses {} instructions, which this CPU lacks (x86-64-v3 builds need AVX2, BMI2 and FMA).\nUse the generic x86-64 build instead, or rebuild with RUSTFLAGS=\"-C target-cpu=x86-64\" cargo build --release.\n",
+                f.name()
+            );
+            let parts = unsupported_parts(f);
+            assert_eq!(parts[1], f.name().as_bytes(), "{:?}", f);
+            assert_eq!(parts.concat(), written, "{:?}", f);
+            assert_eq!(written, expected.as_bytes(), "{:?}", f);
+        }
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[test]
+    fn raw_syscall_write_sends_every_byte_to_a_pipe() {
+        use std::io::Read;
+        use std::os::fd::AsRawFd;
+
+        for f in Feature::ALL {
+            let (mut reader, writer) = std::io::pipe().unwrap();
+            assert!(raw_write_unsupported(writer.as_raw_fd(), f), "{:?}", f);
+            drop(writer);
+            let mut got = Vec::new();
+            reader.read_to_end(&mut got).unwrap();
+            let mut expected = Vec::new();
+            write_unsupported(&mut expected, f).unwrap();
+            assert_eq!(got, expected, "{:?}", f);
+        }
+
+        let big: Vec<u8> = (0..1_000_003u32).map(|i| (i % 251) as u8).collect();
+        let (mut reader, writer) = std::io::pipe().unwrap();
+        let drain = std::thread::spawn(move || {
+            let mut got = Vec::new();
+            reader.read_to_end(&mut got).unwrap();
+            got
+        });
+        assert!(raw_write_all(writer.as_raw_fd(), &big));
+        drop(writer);
+        assert_eq!(drain.join().unwrap(), big);
+
+        assert!(!raw_write_all(-1, b"x"));
+        assert!(raw_write_all(-1, b""));
     }
 }

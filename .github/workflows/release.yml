@@ -101,13 +101,18 @@ jobs:
             command -v file >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y --no-install-recommends file; }
             file "$BIN" | tee file.txt
             grep -q 'statically linked\|static-pie linked' file.txt
-            if LC_ALL=C grep -a -q -F -e 'GLIBC_' -e 'ld-linux' -- "$BIN"; then
+            RC=0
+            LC_ALL=C grep -a -q -F -e 'GLIBC_' -e 'ld-linux' -- "$BIN" || RC=$?
+            if [ "$RC" -eq 0 ]; then
               echo "Linux binary refers to glibc" >&2
+              exit 1
+            elif [ "$RC" -ne 1 ]; then
+              echo "grep failed with exit code ${RC}" >&2
               exit 1
             fi
           else
             RC=0
-            LC_ALL=C grep -a -i -q -E -e 'vcruntime[0-9]+\.dll' -e 'api-ms-win-crt-' -e 'msvcp[0-9]+\.dll' -e 'ucrtbase\.dll' -- "$BIN" || RC=$?
+            LC_ALL=C grep -a -i -q -E -e 'vcruntime[0-9_]+\.dll' -e 'api-ms-win-crt-' -e 'msvcp[0-9a-z_]*\.dll' -e 'concrt[0-9_]+\.dll' -e 'ucrtbase\.dll' -- "$BIN" || RC=$?
             if [ "$RC" -eq 0 ]; then
               echo "Windows binary imports the dynamic C runtime" >&2
               exit 1
@@ -155,6 +160,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     env:
       TAG: ${{ github.ref_name }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -174,7 +181,7 @@ jobs:
           VERSION="${TAG#v}"
           awk -v head="## [${VERSION}]" '
             index($0, head) == 1 { on = 1; next }
-            on && /^## \[/ { exit }
+            on && (/^## / || /^\[[^]]+\]:[[:space:]]/) { exit }
             on { print }
           ' CHANGELOG.md > changes.md
           if ! grep -q '[^[:space:]]' changes.md; then
@@ -194,17 +201,29 @@ jobs:
             echo "Verify a download against \`SHA256SUMS.txt\`:"
             echo
             echo '```sh'
-            echo 'sha256sum --ignore-missing -c SHA256SUMS.txt'
+            printf "grep ' %s\$' SHA256SUMS.txt | sha256sum -c -\n" "arkchess-${TAG}-linux-x86-64-v3.tar.gz"
             echo '```'
             echo
             echo '```powershell'
             printf '(Get-FileHash .\\%s -Algorithm SHA256).Hash.ToLower()\n' "arkchess-${TAG}-windows-x86-64-v3.zip"
             echo '```'
             echo
+            echo "Check that an archive was built by this repository's release workflow with the [GitHub CLI](https://cli.github.com/):"
+            echo
+            echo '```sh'
+            printf 'gh attestation verify %s --repo %s\n' "arkchess-${TAG}-linux-x86-64-v3.tar.gz" "$GH_REPO"
+            echo '```'
+            echo
             echo "## Changes"
             cat changes.md
           } > notes.md
           cat notes.md
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: ${{ !github.event.repository.private }}
+        with:
+          subject-path: |
+            dist/arkchess-*.tar.gz
+            dist/arkchess-*.zip
       - name: Checksums and draft release
         working-directory: dist
         run: |
