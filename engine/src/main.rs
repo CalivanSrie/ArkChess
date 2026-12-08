@@ -1,5 +1,6 @@
 mod bitboard;
 mod board;
+#[cfg(target_arch = "x86_64")]
 mod cpu;
 mod eval;
 mod movegen;
@@ -315,6 +316,7 @@ fn utf8_args<I: IntoIterator<Item = OsString>>(raw: I) -> Result<Vec<String>, St
 }
 
 fn main() {
+    #[cfg(target_arch = "x86_64")]
     cpu::ensure_supported();
     bitboard::init();
 

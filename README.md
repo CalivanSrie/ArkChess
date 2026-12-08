@@ -56,41 +56,49 @@
 
 ### Download
 
-[Releases](https://github.com/CalivanSrie/ArkChess/releases) contain archives for Linux (`.tar.gz`) and Windows (`.zip`) with the network already embedded. Each archive holds the `arkchess` binary (`arkchess.exe` on Windows), `LICENSE`, `THIRD_PARTY_LICENSES.md` and `README.md`. Archive names include the release tag, for example `arkchess-v1.0.1-linux-x86-64-v3.tar.gz` for version 1.0.1. `SHA256SUMS.txt` lists the SHA-256 of each archive.
+[Releases](https://github.com/CalivanSrie/ArkChess/releases) contain archives for Windows (`.zip`), Linux and macOS (`.tar.gz`) with the network already embedded. Each archive holds the `arkchess` binary (`arkchess.exe` on Windows), `LICENSE`, `THIRD_PARTY_LICENSES.md` and `README.md`. Archive names include the release tag, for example `arkchess-v1.1.0-linux-x86-64-v3.tar.gz` for version 1.1.0. `SHA256SUMS.txt` lists the SHA-256 of each archive.
 
-The binaries are self-contained: the Linux builds are static executables that run on any x86-64 Linux distribution, including Alpine and older releases, and the Windows builds include the C runtime, so no Visual C++ Redistributable is needed.
+The binaries are self-contained: the Linux builds are static executables that run on any Linux distribution, including Alpine and older releases, the Windows builds include the C runtime, so no Visual C++ Redistributable is needed, and the macOS builds only use libraries that come with macOS.
 
-Pick the build for your CPU:
+Pick the build for your system:
 
-| Build | CPU |
-|---|---|
-| 🚀 `x86-64-v3` | Faster. Needs AVX2, BMI2 and FMA (most x86-64 CPUs from 2015 onwards) |
-| 🐢 `x86-64` | Runs on any 64-bit x86 CPU |
+| System | Build | CPU |
+|---|---|---|
+| 🪟 Windows, 🐧 Linux | 🚀 `x86-64-v3` | Faster. Needs AVX2, BMI2 and FMA (most x86-64 CPUs from 2015 onwards) |
+| 🪟 Windows, 🐧 Linux | 🐢 `x86-64` | Any 64-bit x86 CPU |
+| 🐧 Linux | 🍓 `arm64` | 64-bit ARM, for example Raspberry Pi 4 and 5 |
+| 🍎 macOS | `arm64` | Apple silicon (M1 and later) |
+| 🍎 macOS | `x86-64` | Intel Macs |
 
 > [!TIP]
-> Not sure which one to pick? Try `x86-64-v3` first. It checks the CPU at startup and exits with a message if an instruction set is missing; use the `x86-64` build in that case.
+> On an x86-64 PC, not sure which one to pick? Try `x86-64-v3` first. It checks the CPU at startup and exits with a message if an instruction set is missing; use the `x86-64` build in that case.
 
-Linux:
+Linux and macOS:
 
 ```bash
-grep ' arkchess-v1.0.1-linux-x86-64-v3.tar.gz$' SHA256SUMS.txt | sha256sum -c -
-tar -xzf arkchess-v1.0.1-linux-x86-64-v3.tar.gz
-./arkchess-v1.0.1-linux-x86-64-v3/arkchess --version
+grep ' arkchess-v1.1.0-linux-x86-64-v3.tar.gz$' SHA256SUMS.txt | sha256sum -c -
+tar -xzf arkchess-v1.1.0-linux-x86-64-v3.tar.gz
+./arkchess-v1.1.0-linux-x86-64-v3/arkchess --version
 ```
+
+On macOS use `shasum -a 256 -c -` instead of `sha256sum -c -`.
 
 Windows (PowerShell):
 
 ```powershell
-(Get-FileHash .\arkchess-v1.0.1-windows-x86-64-v3.zip -Algorithm SHA256).Hash.ToLower()
-Expand-Archive .\arkchess-v1.0.1-windows-x86-64-v3.zip -DestinationPath .
-.\arkchess-v1.0.1-windows-x86-64-v3\arkchess.exe --version
+(Get-FileHash .\arkchess-v1.1.0-windows-x86-64-v3.zip -Algorithm SHA256).Hash.ToLower()
+Expand-Archive .\arkchess-v1.1.0-windows-x86-64-v3.zip -DestinationPath .
+.\arkchess-v1.1.0-windows-x86-64-v3\arkchess.exe --version
 ```
 
 > [!IMPORTANT]
 > On Windows, compare the printed hash with the line for the same file in `SHA256SUMS.txt` before extracting.
 
+> [!WARNING]
+> The macOS binaries are not notarized by Apple, so macOS blocks them the first time. After checking the SHA-256, remove the quarantine flag before running: `xattr -d com.apple.quarantine arkchess-v1.1.0-macos-arm64/arkchess`. Alternatively, try to open it once, then choose **Open Anyway** in **System Settings → Privacy & Security**.
+
 > [!NOTE]
-> Archives from version 1.0.1 onwards also carry a build provenance attestation from GitHub Actions. With the [GitHub CLI](https://cli.github.com/) you can check that an archive was built by this repository's release workflow: `gh attestation verify arkchess-v1.0.1-linux-x86-64-v3.tar.gz --repo CalivanSrie/ArkChess`.
+> Archives from version 1.0.1 onwards also carry a build provenance attestation from GitHub Actions. With the [GitHub CLI](https://cli.github.com/) you can check that an archive was built by this repository's release workflow: `gh attestation verify arkchess-v1.1.0-linux-x86-64-v3.tar.gz --repo CalivanSrie/ArkChess`.
 
 ### Build
 
@@ -101,7 +109,7 @@ cd engine
 cargo build --release
 ```
 
-The binary is `engine/target/release/arkchess` (`arkchess.exe` on Windows) and runs on any x86-64 CPU.
+The binary is `engine/target/release/arkchess` (`arkchess.exe` on Windows) and runs on any CPU of the target architecture (x86-64 or 64-bit ARM).
 
 > [!TIP]
 > For the best speed on your own machine, build for your CPU.
