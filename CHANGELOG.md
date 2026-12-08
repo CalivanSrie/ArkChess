@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-09
+
+### Changed
+
+- On Linux, the startup CPU check that runs before `main` now writes its message and exits with raw system calls, without using the Rust standard library, so it no longer depends on runtime code that has not been initialised yet.
+- Release archives carry a build provenance attestation from GitHub Actions; the release notes and README show how to check it with `gh attestation verify`.
+- The SHA-256 check command in the README and release notes also works with the BusyBox `sha256sum` used on Alpine Linux.
+
+### Added
+
+- Bug report form for GitHub issues, with a link for private security reports.
+
 ## [1.0.0] - 2026-12-08
 
 First stable release of the ArkChess UCI engine.

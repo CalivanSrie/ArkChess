@@ -1,0 +1,52 @@
+name: Bug report
+description: Report a problem with the ArkChess engine.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug. Security issues must not be reported here; see SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: ArkChess version
+      description: Output of `arkchess --version`.
+      placeholder: ArkChess 1.0.1
+    validations:
+      required: true
+  - type: dropdown
+    id: build
+    attributes:
+      label: Build
+      options:
+        - Release x86-64-v3
+        - Release x86-64
+        - Built from source
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Operating system and CPU
+      placeholder: Windows 11, Intel Core i5-8250U
+    validations:
+      required: true
+  - type: input
+    id: gui
+    attributes:
+      label: Chess GUI or tool
+      description: For example Cute Chess, Arena, En Croissant, a Lichess bot, or the command line.
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: UCI commands or position
+      description: The UCI commands, FEN or game that show the problem.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What happened and what you expected
+    validations:
+      required: true

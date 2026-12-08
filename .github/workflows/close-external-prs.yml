@@ -6,9 +6,16 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: close-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
 jobs:
   close:
-    if: github.event.pull_request.user.login != 'CalivanSrie' && github.event.pull_request.user.login != 'dependabot[bot]'
+    if: >-
+      github.event.pull_request.user.login != github.repository_owner &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      github.actor != github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

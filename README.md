@@ -56,7 +56,7 @@
 
 ### Download
 
-[Releases](https://github.com/CalivanSrie/ArkChess/releases) contain archives for Linux (`.tar.gz`) and Windows (`.zip`) with the network already embedded. Each archive holds the `arkchess` binary (`arkchess.exe` on Windows), `LICENSE`, `THIRD_PARTY_LICENSES.md` and `README.md`. Archive names include the release tag, for example `arkchess-v1.0.0-linux-x86-64-v3.tar.gz` for version 1.0.0. `SHA256SUMS.txt` lists the SHA-256 of each archive.
+[Releases](https://github.com/CalivanSrie/ArkChess/releases) contain archives for Linux (`.tar.gz`) and Windows (`.zip`) with the network already embedded. Each archive holds the `arkchess` binary (`arkchess.exe` on Windows), `LICENSE`, `THIRD_PARTY_LICENSES.md` and `README.md`. Archive names include the release tag, for example `arkchess-v1.0.1-linux-x86-64-v3.tar.gz` for version 1.0.1. `SHA256SUMS.txt` lists the SHA-256 of each archive.
 
 The binaries are self-contained: the Linux builds are static executables that run on any x86-64 Linux distribution, including Alpine and older releases, and the Windows builds include the C runtime, so no Visual C++ Redistributable is needed.
 
@@ -73,21 +73,24 @@ Pick the build for your CPU:
 Linux:
 
 ```bash
-sha256sum --ignore-missing -c SHA256SUMS.txt
-tar -xzf arkchess-v1.0.0-linux-x86-64-v3.tar.gz
-./arkchess-v1.0.0-linux-x86-64-v3/arkchess --version
+grep ' arkchess-v1.0.1-linux-x86-64-v3.tar.gz$' SHA256SUMS.txt | sha256sum -c -
+tar -xzf arkchess-v1.0.1-linux-x86-64-v3.tar.gz
+./arkchess-v1.0.1-linux-x86-64-v3/arkchess --version
 ```
 
 Windows (PowerShell):
 
 ```powershell
-(Get-FileHash .\arkchess-v1.0.0-windows-x86-64-v3.zip -Algorithm SHA256).Hash.ToLower()
-Expand-Archive .\arkchess-v1.0.0-windows-x86-64-v3.zip -DestinationPath .
-.\arkchess-v1.0.0-windows-x86-64-v3\arkchess.exe --version
+(Get-FileHash .\arkchess-v1.0.1-windows-x86-64-v3.zip -Algorithm SHA256).Hash.ToLower()
+Expand-Archive .\arkchess-v1.0.1-windows-x86-64-v3.zip -DestinationPath .
+.\arkchess-v1.0.1-windows-x86-64-v3\arkchess.exe --version
 ```
 
 > [!IMPORTANT]
 > On Windows, compare the printed hash with the line for the same file in `SHA256SUMS.txt` before extracting.
+
+> [!NOTE]
+> Archives from version 1.0.1 onwards also carry a build provenance attestation from GitHub Actions. With the [GitHub CLI](https://cli.github.com/) you can check that an archive was built by this repository's release workflow: `gh attestation verify arkchess-v1.0.1-linux-x86-64-v3.tar.gz --repo CalivanSrie/ArkChess`.
 
 ### Build
 
