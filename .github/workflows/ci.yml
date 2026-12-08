@@ -24,6 +24,8 @@ jobs:
         include:
           - { os: ubuntu-latest, ext: "" }
           - { os: windows-latest, ext: ".exe" }
+          - { os: ubuntu-24.04-arm, ext: "" }
+          - { os: macos-latest, ext: "" }
     defaults:
       run:
         shell: bash
@@ -39,6 +41,7 @@ jobs:
       - run: cargo clippy --release --locked --all-targets -- -D warnings
       - run: cargo clippy --release --locked --all-targets --no-default-features -- -D warnings
       - name: cargo clippy (x86-64-v3)
+        if: runner.arch == 'X64'
         env:
           RUSTFLAGS: -C target-cpu=x86-64-v3
           CARGO_TARGET_DIR: target-x86-64-v3
@@ -46,10 +49,24 @@ jobs:
       - run: cargo test --release --locked
       - run: cargo test --release --locked --no-default-features
       - name: cargo test (x86-64-v3)
+        if: runner.arch == 'X64'
         env:
           RUSTFLAGS: -C target-cpu=x86-64-v3
           CARGO_TARGET_DIR: target-x86-64-v3
         run: cargo test --release --locked
+      - name: cargo test (Intel macOS under Rosetta)
+        if: runner.os == 'macOS' && runner.arch == 'ARM64'
+        env:
+          CARGO_TARGET_DIR: target-x86_64-apple-darwin
+        run: |
+          rustup target add x86_64-apple-darwin
+          cargo test --release --locked --target x86_64-apple-darwin
+          BIN=target-x86_64-apple-darwin/x86_64-apple-darwin/release/arkchess
+          file "$BIN" | tee file.txt
+          grep -q 'x86_64' file.txt
+          BENCH="$("$BIN" bench 8 | tail -n 1)"
+          echo "$BENCH"
+          test "$(cut -d ' ' -f 1 <<<"$BENCH")" = 53266
       - name: cargo test (static C runtime, as released)
         if: runner.os == 'Windows'
         env:

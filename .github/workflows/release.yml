@@ -17,10 +17,13 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - { os: ubuntu-latest, platform: linux, cpu: x86-64, ext: "", target: x86_64-unknown-linux-musl }
-          - { os: ubuntu-latest, platform: linux, cpu: x86-64-v3, ext: "", target: x86_64-unknown-linux-musl }
-          - { os: windows-latest, platform: windows, cpu: x86-64, ext: ".exe", target: x86_64-pc-windows-msvc }
-          - { os: windows-latest, platform: windows, cpu: x86-64-v3, ext: ".exe", target: x86_64-pc-windows-msvc }
+          - { os: ubuntu-latest, platform: linux, cpu: x86-64, ext: "", target: x86_64-unknown-linux-musl, flags: "-C target-cpu=x86-64 -C target-feature=+crt-static" }
+          - { os: ubuntu-latest, platform: linux, cpu: x86-64-v3, ext: "", target: x86_64-unknown-linux-musl, flags: "-C target-cpu=x86-64-v3 -C target-feature=+crt-static" }
+          - { os: ubuntu-24.04-arm, platform: linux, cpu: arm64, ext: "", target: aarch64-unknown-linux-musl, flags: "-C target-cpu=generic -C target-feature=+crt-static" }
+          - { os: windows-latest, platform: windows, cpu: x86-64, ext: ".exe", target: x86_64-pc-windows-msvc, flags: "-C target-cpu=x86-64 -C target-feature=+crt-static" }
+          - { os: windows-latest, platform: windows, cpu: x86-64-v3, ext: ".exe", target: x86_64-pc-windows-msvc, flags: "-C target-cpu=x86-64-v3 -C target-feature=+crt-static" }
+          - { os: macos-latest, platform: macos, cpu: arm64, ext: "", target: aarch64-apple-darwin, flags: "-C target-cpu=apple-m1" }
+          - { os: macos-latest, platform: macos, cpu: x86-64, ext: "", target: x86_64-apple-darwin, flags: "-C target-cpu=x86-64" }
     defaults:
       run:
         shell: bash
@@ -30,6 +33,7 @@ jobs:
       PLATFORM: ${{ matrix.platform }}
       EXT: ${{ matrix.ext }}
       TARGET: ${{ matrix.target }}
+      FLAGS: ${{ matrix.flags }}
       TAG: ${{ github.ref_name }}
       NAME: arkchess-${{ github.ref_name }}-${{ matrix.platform }}-${{ matrix.cpu }}
       CARGO_PROFILE_RELEASE_STRIP: symbols
@@ -51,7 +55,7 @@ jobs:
           rustup target add "$TARGET"
       - name: Test
         env:
-          RUSTFLAGS: -C target-cpu=${{ matrix.cpu }} -C target-feature=+crt-static
+          RUSTFLAGS: ${{ matrix.flags }}
         run: cargo test --release --locked --target "$TARGET"
       - name: Build
         run: |
@@ -64,7 +68,12 @@ jobs:
             RU_PATH="$(cygpath -w "${RU_PATH}")"
           fi
           SEP=$'\x1f'
-          export CARGO_ENCODED_RUSTFLAGS="-C${SEP}target-cpu=${CPU}${SEP}-C${SEP}target-feature=+crt-static${SEP}--remap-path-prefix=${WS_PATH}=.${SEP}--remap-path-prefix=${CG_PATH}=cargo${SEP}--remap-path-prefix=${RU_PATH}=rustup"
+          ENCODED=""
+          read -r -a FLAG_WORDS <<<"$FLAGS"
+          for word in "${FLAG_WORDS[@]}"; do
+            ENCODED="${ENCODED}${word}${SEP}"
+          done
+          export CARGO_ENCODED_RUSTFLAGS="${ENCODED}--remap-path-prefix=${WS_PATH}=.${SEP}--remap-path-prefix=${CG_PATH}=cargo${SEP}--remap-path-prefix=${RU_PATH}=rustup"
           cargo clean
           cargo build --release --locked --target "$TARGET"
           rm -rf ../stage ../dist
@@ -75,7 +84,7 @@ jobs:
         run: |
           BIN="../stage/${NAME}/arkchess${EXT}"
           WS="${GITHUB_WORKSPACE}"
-          PATTERNS=(-e runneradmin -e /home/runner -e "\\Users\\" -e "${WS}" -e "${WS//\\//}")
+          PATTERNS=(-e runneradmin -e /home/runner -e /Users/runner -e "\\Users\\" -e "${WS}" -e "${WS//\\//}")
           if command -v cygpath >/dev/null 2>&1; then
             PATTERNS+=(-e "$(cygpath -w "${WS}")" -e "$(cygpath -m "${WS}")" -e "$(cygpath -u "${WS}")")
           fi
@@ -110,6 +119,17 @@ jobs:
               echo "grep failed with exit code ${RC}" >&2
               exit 1
             fi
+          elif [ "$PLATFORM" = "macos" ]; then
+            file "$BIN" | tee file.txt
+            case "$TARGET" in
+              aarch64-*) grep -q 'arm64' file.txt ;;
+              x86_64-*) grep -q 'x86_64' file.txt ;;
+            esac
+            otool -L "$BIN" | tee libs.txt
+            if tail -n +2 libs.txt | grep -v -E '^[[:space:]]+(/usr/lib/|/System/Library/)'; then
+              echo "macOS binary links libraries outside the system" >&2
+              exit 1
+            fi
           else
             RC=0
             LC_ALL=C grep -a -i -q -E -e 'vcruntime[0-9_]+\.dll' -e 'api-ms-win-crt-' -e 'msvcp[0-9a-z_]*\.dll' -e 'concrt[0-9_]+\.dll' -e 'ucrtbase\.dll' -- "$BIN" || RC=$?
@@ -139,6 +159,12 @@ jobs:
         run: |
           chmod +x "../stage/${NAME}/arkchess"
           tar --owner=0 --group=0 --numeric-owner -C ../stage -czf "../dist/${NAME}.tar.gz" "${NAME}"
+          tar -tzvf "../dist/${NAME}.tar.gz"
+      - name: Package (macOS)
+        if: matrix.platform == 'macos'
+        run: |
+          chmod +x "../stage/${NAME}/arkchess"
+          COPYFILE_DISABLE=1 tar --uid 0 --gid 0 --numeric-owner -C ../stage -czf "../dist/${NAME}.tar.gz" "${NAME}"
           tar -tzvf "../dist/${NAME}.tar.gz"
       - name: Package (Windows)
         if: matrix.platform == 'windows'
@@ -191,12 +217,15 @@ jobs:
           {
             echo "## Downloads"
             echo
-            echo "| Build | CPU |"
-            echo "|---|---|"
-            echo "| \`x86-64-v3\` | Faster. Needs AVX2, BMI2 and FMA (most x86-64 CPUs from 2015 onwards) |"
-            echo "| \`x86-64\` | Runs on any 64-bit x86 CPU |"
+            echo "| System | Archive | CPU |"
+            echo "|---|---|---|"
+            echo "| Windows, Linux | \`x86-64-v3\` | Faster. Needs AVX2, BMI2 and FMA (most x86-64 CPUs from 2015 onwards) |"
+            echo "| Windows, Linux | \`x86-64\` | Any 64-bit x86 CPU |"
+            echo "| Linux | \`arm64\` | 64-bit ARM, for example Raspberry Pi 4 and 5 |"
+            echo "| macOS | \`arm64\` | Apple silicon (M1 and later) |"
+            echo "| macOS | \`x86-64\` | Intel Macs |"
             echo
-            echo "Try \`x86-64-v3\` first; it exits with a message if the CPU lacks an instruction set. The Linux binaries are static and the Windows binaries need no Visual C++ Redistributable."
+            echo "On x86-64, try \`x86-64-v3\` first; it exits with a message if the CPU lacks an instruction set. The Linux binaries are static and the Windows binaries need no Visual C++ Redistributable. The macOS binaries are not notarized: see the README for how to open them."
             echo
             echo "Verify a download against \`SHA256SUMS.txt\`:"
             echo

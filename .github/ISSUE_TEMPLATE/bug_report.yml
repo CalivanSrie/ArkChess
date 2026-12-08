@@ -11,7 +11,7 @@ body:
     attributes:
       label: ArkChess version
       description: Output of `arkchess --version`.
-      placeholder: ArkChess 1.0.1
+      placeholder: ArkChess 1.1.0
     validations:
       required: true
   - type: dropdown
@@ -19,8 +19,13 @@ body:
     attributes:
       label: Build
       options:
-        - Release x86-64-v3
-        - Release x86-64
+        - Release Windows x86-64-v3
+        - Release Windows x86-64
+        - Release Linux x86-64-v3
+        - Release Linux x86-64
+        - Release Linux arm64
+        - Release macOS arm64
+        - Release macOS x86-64
         - Built from source
     validations:
       required: true

@@ -5,6 +5,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-09
+
+### Added
+
+- Release builds for Linux on 64-bit ARM (static), macOS on Apple silicon and macOS on Intel.
+- CI runs the full test suite on Linux ARM64 and macOS, including the Intel macOS build under Rosetta.
+
+### Changed
+
+- The startup CPU check is only built for x86-64; ARM builds have no CPU check.
+
 ## [1.0.1] - 2026-12-09
 
 ### Changed

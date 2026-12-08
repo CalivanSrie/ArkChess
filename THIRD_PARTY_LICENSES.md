@@ -20,7 +20,7 @@ ArkChess is licensed under GPL-3.0-or-later (see [LICENSE](LICENSE)). The ArkChe
 
 The binaries also contain the Rust standard library, licensed under MIT OR Apache-2.0 and used here under MIT; its notice is in the MIT License section that names it below.
 
-The Linux binaries are statically linked with [musl](https://musl.libc.org/) (MIT) and LLVM libunwind (Apache-2.0 WITH LLVM-exception), both supplied by the Rust `x86_64-unknown-linux-musl` target; their complete license files are at the end of this file. The Windows binaries are statically linked with the Microsoft C runtime, which is redistributable under the Visual Studio license terms.
+The Linux binaries are statically linked with [musl](https://musl.libc.org/) (MIT) and LLVM libunwind (Apache-2.0 WITH LLVM-exception), both supplied by the Rust `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl` targets; their complete license files are at the end of this file. The Windows binaries are statically linked with the Microsoft C runtime, which is redistributable under the Visual Studio license terms. The macOS binaries link only to system libraries that ship with macOS.
 
 ## GNU General Public License v3.0 or later (GPL-3.0-or-later)
 
