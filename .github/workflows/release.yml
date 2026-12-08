@@ -1,0 +1,214 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions: {}
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }} ${{ matrix.cpu }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: ubuntu-latest, platform: linux, cpu: x86-64, ext: "", target: x86_64-unknown-linux-musl }
+          - { os: ubuntu-latest, platform: linux, cpu: x86-64-v3, ext: "", target: x86_64-unknown-linux-musl }
+          - { os: windows-latest, platform: windows, cpu: x86-64, ext: ".exe", target: x86_64-pc-windows-msvc }
+          - { os: windows-latest, platform: windows, cpu: x86-64-v3, ext: ".exe", target: x86_64-pc-windows-msvc }
+    defaults:
+      run:
+        shell: bash
+        working-directory: engine
+    env:
+      CPU: ${{ matrix.cpu }}
+      PLATFORM: ${{ matrix.platform }}
+      EXT: ${{ matrix.ext }}
+      TARGET: ${{ matrix.target }}
+      TAG: ${{ github.ref_name }}
+      NAME: arkchess-${{ github.ref_name }}-${{ matrix.platform }}-${{ matrix.cpu }}
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      CARGO_PROFILE_RELEASE_DEBUG: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check version matches tag
+        run: |
+          VERSION="$(grep -m 1 -E '^version = "' Cargo.toml | cut -d '"' -f 2)"
+          echo "Cargo.toml ${VERSION} tag ${TAG}"
+          if [ "$VERSION" != "${TAG#v}" ]; then
+            echo "Tag ${TAG} does not match version ${VERSION} in engine/Cargo.toml" >&2
+            exit 1
+          fi
+      - run: |
+          rustup toolchain install
+          rustup target add "$TARGET"
+      - name: Test
+        env:
+          RUSTFLAGS: -C target-cpu=${{ matrix.cpu }} -C target-feature=+crt-static
+        run: cargo test --release --locked --target "$TARGET"
+      - name: Build
+        run: |
+          WS_PATH="${GITHUB_WORKSPACE}"
+          CG_PATH="${CARGO_HOME:-$HOME/.cargo}"
+          RU_PATH="${RUSTUP_HOME:-$HOME/.rustup}"
+          if command -v cygpath >/dev/null 2>&1; then
+            WS_PATH="$(cygpath -w "${WS_PATH}")"
+            CG_PATH="$(cygpath -w "${CG_PATH}")"
+            RU_PATH="$(cygpath -w "${RU_PATH}")"
+          fi
+          SEP=$'\x1f'
+          export CARGO_ENCODED_RUSTFLAGS="-C${SEP}target-cpu=${CPU}${SEP}-C${SEP}target-feature=+crt-static${SEP}--remap-path-prefix=${WS_PATH}=.${SEP}--remap-path-prefix=${CG_PATH}=cargo${SEP}--remap-path-prefix=${RU_PATH}=rustup"
+          cargo clean
+          cargo build --release --locked --target "$TARGET"
+          rm -rf ../stage ../dist
+          mkdir -p "../stage/${NAME}" ../dist
+          cp "target/${TARGET}/release/arkchess${EXT}" "../stage/${NAME}/arkchess${EXT}"
+          cp ../LICENSE ../THIRD_PARTY_LICENSES.md ../README.md "../stage/${NAME}/"
+      - name: Check binary for build paths
+        run: |
+          BIN="../stage/${NAME}/arkchess${EXT}"
+          WS="${GITHUB_WORKSPACE}"
+          PATTERNS=(-e runneradmin -e /home/runner -e "\\Users\\" -e "${WS}" -e "${WS//\\//}")
+          if command -v cygpath >/dev/null 2>&1; then
+            PATTERNS+=(-e "$(cygpath -w "${WS}")" -e "$(cygpath -m "${WS}")" -e "$(cygpath -u "${WS}")")
+          fi
+          check_no_match() {
+            local msg="$1"
+            shift
+            local rc=0
+            LC_ALL=C grep "$@" -- "$BIN" || rc=$?
+            if [ "$rc" -eq 0 ]; then
+              echo "$msg" >&2
+              exit 1
+            elif [ "$rc" -ne 1 ]; then
+              echo "grep failed with exit code ${rc}: ${msg}" >&2
+              exit 1
+            fi
+          }
+          check_no_match "Binary contains build machine paths" -a -i -F -q "${PATTERNS[@]}"
+          check_no_match "Binary contains a Windows runner workspace path" -a -i -E -q -e '[a-z]:[\\/]a[\\/]'
+      - name: Check binary is self-contained
+        run: |
+          BIN="../stage/${NAME}/arkchess${EXT}"
+          if [ "$PLATFORM" = "linux" ]; then
+            command -v file >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y --no-install-recommends file; }
+            file "$BIN" | tee file.txt
+            grep -q 'statically linked\|static-pie linked' file.txt
+            if LC_ALL=C grep -a -q -F -e 'GLIBC_' -e 'ld-linux' -- "$BIN"; then
+              echo "Linux binary refers to glibc" >&2
+              exit 1
+            fi
+          else
+            RC=0
+            LC_ALL=C grep -a -i -q -E -e 'vcruntime[0-9]+\.dll' -e 'api-ms-win-crt-' -e 'msvcp[0-9]+\.dll' -e 'ucrtbase\.dll' -- "$BIN" || RC=$?
+            if [ "$RC" -eq 0 ]; then
+              echo "Windows binary imports the dynamic C runtime" >&2
+              exit 1
+            elif [ "$RC" -ne 1 ]; then
+              echo "grep failed with exit code ${RC}" >&2
+              exit 1
+            fi
+          fi
+      - name: Smoke test built binary
+        run: |
+          BIN="../stage/${NAME}/arkchess${EXT}"
+          VERSION="$("$BIN" --version)"
+          echo "$VERSION"
+          test "$VERSION" = "ArkChess ${TAG#v}"
+          "$BIN" suite 4
+          "$BIN" bench 6
+          OUT="$(printf 'uci\nisready\nquit\n' | "$BIN")"
+          echo "$OUT"
+          grep -q '^uciok' <<<"$OUT"
+          grep -q '^readyok' <<<"$OUT"
+          grep -q '^option name EvalFile type string default <embedded>' <<<"$OUT"
+      - name: Package (Linux)
+        if: matrix.platform == 'linux'
+        run: |
+          chmod +x "../stage/${NAME}/arkchess"
+          tar --owner=0 --group=0 --numeric-owner -C ../stage -czf "../dist/${NAME}.tar.gz" "${NAME}"
+          tar -tzvf "../dist/${NAME}.tar.gz"
+      - name: Package (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        working-directory: .
+        run: |
+          Compress-Archive -Path "stage/$env:NAME" -DestinationPath "dist/$env:NAME.zip" -CompressionLevel Optimal
+          Get-Item "dist/$env:NAME.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arkchess-${{ matrix.platform }}-${{ matrix.cpu }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Draft release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: CHANGELOG.md
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Release notes
+        run: |
+          VERSION="${TAG#v}"
+          awk -v head="## [${VERSION}]" '
+            index($0, head) == 1 { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }
+          ' CHANGELOG.md > changes.md
+          if ! grep -q '[^[:space:]]' changes.md; then
+            echo "CHANGELOG.md has no section for ${VERSION}" >&2
+            exit 1
+          fi
+          {
+            echo "## Downloads"
+            echo
+            echo "| Build | CPU |"
+            echo "|---|---|"
+            echo "| \`x86-64-v3\` | Faster. Needs AVX2, BMI2 and FMA (most x86-64 CPUs from 2015 onwards) |"
+            echo "| \`x86-64\` | Runs on any 64-bit x86 CPU |"
+            echo
+            echo "Try \`x86-64-v3\` first; it exits with a message if the CPU lacks an instruction set. The Linux binaries are static and the Windows binaries need no Visual C++ Redistributable."
+            echo
+            echo "Verify a download against \`SHA256SUMS.txt\`:"
+            echo
+            echo '```sh'
+            echo 'sha256sum --ignore-missing -c SHA256SUMS.txt'
+            echo '```'
+            echo
+            echo '```powershell'
+            printf '(Get-FileHash .\\%s -Algorithm SHA256).Hash.ToLower()\n' "arkchess-${TAG}-windows-x86-64-v3.zip"
+            echo '```'
+            echo
+            echo "## Changes"
+            cat changes.md
+          } > notes.md
+          cat notes.md
+      - name: Checksums and draft release
+        working-directory: dist
+        run: |
+          ls -l
+          sha256sum arkchess-*.tar.gz arkchess-*.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release create "$TAG" --draft --verify-tag --title "ArkChess $TAG" --notes-file ../notes.md -- arkchess-*.tar.gz arkchess-*.zip SHA256SUMS.txt

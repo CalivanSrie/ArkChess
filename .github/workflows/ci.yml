@@ -1,0 +1,171 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  engine:
+    name: Engine (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, ext: "" }
+          - { os: windows-latest, ext: ".exe" }
+    defaults:
+      run:
+        shell: bash
+        working-directory: engine
+    env:
+      EXT: ${{ matrix.ext }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo fmt --check
+      - run: cargo clippy --release --locked --all-targets -- -D warnings
+      - run: cargo clippy --release --locked --all-targets --no-default-features -- -D warnings
+      - name: cargo clippy (x86-64-v3)
+        env:
+          RUSTFLAGS: -C target-cpu=x86-64-v3
+          CARGO_TARGET_DIR: target-x86-64-v3
+        run: cargo clippy --release --locked --all-targets -- -D warnings
+      - run: cargo test --release --locked
+      - run: cargo test --release --locked --no-default-features
+      - name: cargo test (x86-64-v3)
+        env:
+          RUSTFLAGS: -C target-cpu=x86-64-v3
+          CARGO_TARGET_DIR: target-x86-64-v3
+        run: cargo test --release --locked
+      - run: cargo build --release --locked
+      - name: Check version, suite, perft and bench
+        run: |
+          BIN="./target/release/arkchess${EXT}"
+          EXPECTED="ArkChess $(grep -m 1 -E '^version = "' Cargo.toml | cut -d '"' -f 2)"
+          VERSION="$("$BIN" --version)"
+          echo "$VERSION"
+          test "$VERSION" = "$EXPECTED"
+          "$BIN" suite 4
+          PERFT="$("$BIN" perft 5)"
+          echo "$PERFT"
+          grep -q '^Perft(5): 4865609 nodes' <<<"$PERFT"
+          BENCH="$("$BIN" bench 8 | tail -n 1)"
+          echo "$BENCH"
+          test "$(cut -d ' ' -f 1 <<<"$BENCH")" = 53266
+
+  old-cpu:
+    name: Old CPU (QEMU baseline x86-64, Nehalem, Sandy Bridge)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - name: Install QEMU user-mode emulation
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-user binutils file
+          qemu-x86_64 --version
+      - name: Build x86-64 and x86-64-v3 (glibc and static musl)
+        run: |
+          rustup target add x86_64-unknown-linux-musl
+          for cpu in x86-64 x86-64-v3; do
+            CARGO_TARGET_DIR="target-${cpu}" RUSTFLAGS="-C target-cpu=${cpu}" cargo build --release --locked
+            CARGO_TARGET_DIR="target-musl-${cpu}" RUSTFLAGS="-C target-cpu=${cpu}" cargo build --release --locked --target x86_64-unknown-linux-musl
+            file "target-musl-${cpu}/x86_64-unknown-linux-musl/release/arkchess" | tee file.txt
+            grep -q 'statically linked\|static-pie linked' file.txt
+          done
+      - name: x86-64 build uses only baseline x86-64 instructions
+        run: |
+          objdump -d --no-show-raw-insn target-musl-x86-64/x86_64-unknown-linux-musl/release/arkchess \
+            | awk -F'\t' 'NF >= 2 { split($2, a, " "); print a[1] }' | sort -u > mnemonics.txt
+          wc -l < mnemonics.txt
+          BAD='^(v[a-z0-9]+|popcnt|lzcnt|andn|bextr|blsi|blsr|blsmsk|bzhi|pdep|pext|shlx|shrx|sarx|rorx|mulx|movbe|lahf|sahf|cmpxchg16b|crc32[bwlq]?|lddqu|movddup|movshdup|movsldup|hadd(ps|pd)|hsub(ps|pd)|addsub(ps|pd)|fisttp[a-z]*|pshufb|phadd[a-z]*|phsub[a-z]*|pabs[bwd]|palignr|pmulhrsw|pmaddubsw|psign[bwd]|ptest|pblendvb|pblendw|blendv?p[sd]|pmin(sb|sd|uw|ud)|pmax(sb|sd|uw|ud)|pmulld|pmuldq|pcmpeqq|pcmpgtq|round[sp][sd]|dpp[sd]|insertps|extractps|pinsr[bdq]|pextr[bdq]|pmov[sz]x[a-z]*|packusdw|mpsadbw|phminposuw|movntdqa|pcmp[ei]str[im])$'
+          if grep -E "$BAD" mnemonics.txt; then
+            echo "x86-64 build contains instructions above the x86-64 baseline" >&2
+            exit 1
+          fi
+      - name: x86-64 build runs on a baseline x86-64 CPU
+        env:
+          QEMU_CPU_MODEL: qemu64,pni=off,ssse3=off,sse4.1=off,sse4.2=off,popcnt=off,cx16=off,lahf-lm=off
+        run: |
+          BIN=target-musl-x86-64/x86_64-unknown-linux-musl/release/arkchess
+          NATIVE_VERSION="$("$BIN" --version)"
+          EMU_VERSION="$(qemu-x86_64 -cpu "$QEMU_CPU_MODEL" "$BIN" --version)"
+          echo "$EMU_VERSION"
+          test "$EMU_VERSION" = "$NATIVE_VERSION"
+          OUT="$(printf 'uci\nisready\nquit\n' | qemu-x86_64 -cpu "$QEMU_CPU_MODEL" "$BIN")"
+          echo "$OUT"
+          grep -q '^uciok' <<<"$OUT"
+          grep -q '^readyok' <<<"$OUT"
+          NATIVE_NODES="$("$BIN" bench 6 | tail -n 1 | cut -d ' ' -f 1)"
+          EMU_NODES="$(qemu-x86_64 -cpu "$QEMU_CPU_MODEL" "$BIN" bench 6 | tail -n 1 | cut -d ' ' -f 1)"
+          echo "native ${NATIVE_NODES} emulated ${EMU_NODES}"
+          test -n "$EMU_NODES"
+          test "$EMU_NODES" = "$NATIVE_NODES"
+      - name: x86-64-v3 and musl builds give the same bench
+        run: |
+          V1_NODES="$(target-x86-64/release/arkchess bench 6 | tail -n 1 | cut -d ' ' -f 1)"
+          V3_NODES="$(target-x86-64-v3/release/arkchess bench 6 | tail -n 1 | cut -d ' ' -f 1)"
+          M1_NODES="$(target-musl-x86-64/x86_64-unknown-linux-musl/release/arkchess bench 6 | tail -n 1 | cut -d ' ' -f 1)"
+          M3_NODES="$(target-musl-x86-64-v3/x86_64-unknown-linux-musl/release/arkchess bench 6 | tail -n 1 | cut -d ' ' -f 1)"
+          echo "glibc x86-64 ${V1_NODES} x86-64-v3 ${V3_NODES} musl x86-64 ${M1_NODES} x86-64-v3 ${M3_NODES}"
+          test -n "$V1_NODES"
+          test "$V1_NODES" = "$V3_NODES"
+          test "$V1_NODES" = "$M1_NODES"
+          test "$V1_NODES" = "$M3_NODES"
+      - name: x86-64-v3 build refuses baseline x86-64, Nehalem and Sandy Bridge with a message
+        run: |
+          for model in "qemu64,pni=off,ssse3=off,sse4.1=off,sse4.2=off,popcnt=off,cx16=off,lahf-lm=off" Nehalem SandyBridge; do
+            echo "CPU model ${model}"
+            RC=0
+            qemu-x86_64 -cpu "$model" target-musl-x86-64-v3/x86_64-unknown-linux-musl/release/arkchess --version > out.txt 2> err.txt || RC=$?
+            echo "exit code ${RC}"
+            cat out.txt err.txt
+            test "$RC" -eq 1
+            grep -q '^ArkChess cannot run on this CPU' err.txt
+            test ! -s out.txt
+          done
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL -o gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+          rm gitleaks.tar.gz
+      - run: '"$RUNNER_TEMP/gitleaks" git --redact -v .'

@@ -1,0 +1,15 @@
+target/
+.vscode/
+.idea/
+.env
+dist/
+stage/
+*.log
+*.bin
+*.nnue
+nets/*
+!nets/net-001.bin
+*.rtbw
+*.rtbz
+Thumbs.db
+.DS_Store
