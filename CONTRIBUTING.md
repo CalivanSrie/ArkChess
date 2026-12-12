@@ -1,6 +1,6 @@
 # Contributing
 
-ArkChess is a personal project and does not accept external code contributions. Pull requests from outside the project are closed automatically without review.
+ArkChess is a personal project and does not accept external code contributions. Only project collaborators can open pull requests.
 
 Bug reports are welcome: open an issue with the ArkChess version (`arkchess --version`), the build you downloaded or how you built it, your operating system and CPU, and the UCI commands or position that show the problem.
 
