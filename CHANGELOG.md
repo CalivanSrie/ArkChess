@@ -5,6 +5,28 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-12
+
+### Added
+
+- Chess960 support with the `UCI_Chess960` option (default `false`). When it is `true`, `position startpos`, `position fen` and `ucinewgame` use Chess960 castling rules: the king and the castling rook may start on any files and end on the same squares as in standard chess (king on the c- or g-file, rook on the d- or f-file).
+- Chess960 FEN castling rights in X-FEN (`KQkq`, with the rook's file letter when another rook stands further out on that side) and Shredder-FEN (`HAha`) notation. In Chess960 mode, the `d` command prints the FEN in X-FEN.
+- In Chess960 mode, castling moves are read and written as the king taking its own rook (for example `e1h1`) in `position ... moves`, `bestmove`, `ponder` and `info ... pv`. Standard chess still uses `e1g1`.
+- Chess960 perft suite: 16 positions with difficult castling cases and 960 Chess960 positions with node counts up to depth 6, built into the binary.
+
+### Changed
+
+- `suite [max_depth]` runs the Chess960 perft suite after the standard suite and fails if either fails; without `max_depth`, the Chess960 part goes to depth 5.
+- `perft` and `divide` also accept Chess960 FENs in X-FEN or Shredder-FEN notation; `divide` prints Chess960 castling moves as king takes rook.
+- Changing `UCI_Chess960` clears the transposition table.
+- CI runs the Windows builds under Intel SDE as Pentium 4, Merom, Nehalem and Sandy Bridge: the `x86-64` build must give the same bench as on the runner, and the `x86-64-v3` build must refuse to run with the full message naming the missing instruction set.
+- CI checks the compiler's assembly output for the early CPU check in the Linux and Windows `x86-64-v3` builds: all code that runs before `main` must use only baseline x86-64 instructions.
+
+### Fixed
+
+- On Windows, the `x86-64-v3` build could crash on CPUs that lack the instructions it needs (for example CPUs without AVX) instead of printing the "cannot run on this CPU" message, because the CPU check ran too late. It now runs before `main`, as on Linux.
+- On Linux, the early CPU check now runs before any other static constructor. On Intel macOS, a build for a newer CPU than the one it runs on (for example `-C target-cpu=native` copied to an older Mac) now also prints the "cannot run on this CPU" message before `main` instead of crashing; the macOS release binaries already target baseline x86-64.
+
 ## [1.1.0] - 2026-12-09
 
 ### Added

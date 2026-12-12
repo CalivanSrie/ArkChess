@@ -233,16 +233,6 @@ pub fn missing_masks(have: CpuMasks, required: CpuMasks) -> CpuMasks {
     out
 }
 
-#[cfg(not(target_arch = "x86_64"))]
-pub fn missing_masks(have: CpuMasks, required: CpuMasks) -> CpuMasks {
-    CpuMasks {
-        leaf1_ecx: required.leaf1_ecx & !have.leaf1_ecx,
-        leaf7_ebx: required.leaf7_ebx & !have.leaf7_ebx,
-        ext1_ecx: required.ext1_ecx & !have.ext1_ecx,
-        xcr0: required.xcr0 & !have.xcr0,
-    }
-}
-
 #[cfg(target_arch = "x86_64")]
 pub fn read_cpu() -> CpuMasks {
     let leaf1_ecx: u32;
@@ -373,9 +363,9 @@ pub fn ensure_supported() {
 const SYS_WRITE: usize = 1;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 const SYS_EXIT_GROUP: usize = 231;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "macos"), target_arch = "x86_64"))]
 const EINTR: isize = -4;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "macos"), target_arch = "x86_64"))]
 const STDERR_FD: i32 = 2;
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -396,7 +386,28 @@ fn raw_write(fd: i32, bytes: &[u8]) -> isize {
     ret
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+extern "C" {
+    #[link_name = "write"]
+    fn libc_write(fd: i32, buf: *const u8, count: usize) -> isize;
+    #[link_name = "__error"]
+    fn libc_errno_location() -> *mut i32;
+    #[link_name = "_exit"]
+    fn libc_exit(code: i32) -> !;
+}
+
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+fn raw_write(fd: i32, bytes: &[u8]) -> isize {
+    let len = bytes.len().min(i32::MAX as usize);
+    let n = unsafe { libc_write(fd, bytes.as_ptr(), len) };
+    if n < 0 {
+        -(unsafe { *libc_errno_location() } as isize)
+    } else {
+        n
+    }
+}
+
+#[cfg(all(any(target_os = "linux", target_os = "macos"), target_arch = "x86_64"))]
 fn raw_write_all(fd: i32, mut bytes: &[u8]) -> bool {
     while !bytes.is_empty() {
         let n = raw_write(fd, bytes);
@@ -411,10 +422,64 @@ fn raw_write_all(fd: i32, mut bytes: &[u8]) -> bool {
     true
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn raw_write_unsupported(fd: i32, missing: Feature) -> bool {
+#[cfg(all(any(target_os = "linux", target_os = "macos"), target_arch = "x86_64"))]
+type RawOut = i32;
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+type RawOut = *mut core::ffi::c_void;
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+const STD_ERROR_HANDLE: u32 = -12i32 as u32;
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+const INVALID_HANDLE_VALUE: RawOut = -1isize as RawOut;
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetStdHandle(std_handle: u32) -> RawOut;
+    fn WriteFile(
+        file: RawOut,
+        buffer: *const u8,
+        len: u32,
+        written: *mut u32,
+        overlapped: *mut core::ffi::c_void,
+    ) -> i32;
+    fn ExitProcess(code: u32) -> !;
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn raw_write_all(out: RawOut, mut bytes: &[u8]) -> bool {
+    if !bytes.is_empty() && (out.is_null() || out == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    while !bytes.is_empty() {
+        let len = bytes.len().min(u32::MAX as usize) as u32;
+        let mut written: u32 = 0;
+        let ok = unsafe {
+            WriteFile(
+                out,
+                bytes.as_ptr(),
+                len,
+                &mut written,
+                core::ptr::null_mut(),
+            )
+        };
+        if ok == 0 || written == 0 {
+            return false;
+        }
+        bytes = &bytes[(written as usize).min(bytes.len())..];
+    }
+    true
+}
+
+#[cfg(all(
+    any(target_os = "linux", target_os = "macos", windows),
+    target_arch = "x86_64"
+))]
+fn raw_write_unsupported(out: RawOut, missing: Feature) -> bool {
     for part in unsupported_parts(missing) {
-        if !raw_write_all(fd, part) {
+        if !raw_write_all(out, part) {
             return false;
         }
     }
@@ -441,14 +506,52 @@ fn early_exit_unsupported(missing: Feature) -> ! {
     raw_exit_group(UNSUPPORTED_CPU_EXIT_CODE)
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[cold]
+#[inline(never)]
+fn early_exit_unsupported(missing: Feature) -> ! {
+    let _ = raw_write_unsupported(unsafe { GetStdHandle(STD_ERROR_HANDLE) }, missing);
+    unsafe { ExitProcess(UNSUPPORTED_CPU_EXIT_CODE as u32) }
+}
+
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+#[cold]
+#[inline(never)]
+fn early_exit_unsupported(missing: Feature) -> ! {
+    let _ = raw_write_unsupported(STDERR_FD, missing);
+    unsafe { libc_exit(UNSUPPORTED_CPU_EXIT_CODE) }
+}
+
+#[cfg(all(
+    test,
+    any(target_os = "linux", target_os = "macos", windows),
+    target_arch = "x86_64"
+))]
+static EARLY_CPU_CHECK_RAN: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(all(
+    any(target_os = "linux", target_os = "macos", windows),
+    target_arch = "x86_64"
+))]
 #[used]
-#[link_section = ".init_array"]
+#[cfg_attr(target_os = "linux", link_section = ".init_array.00101")]
+#[cfg_attr(
+    target_os = "macos",
+    link_section = "__DATA,__mod_init_func,mod_init_funcs"
+)]
+#[cfg_attr(windows, link_section = ".CRT$XCU")]
+#[cfg_attr(windows, export_name = "arkchess_early_cpu_check")]
 static EARLY_CPU_CHECK: extern "C" fn() = early_cpu_check;
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(
+    any(target_os = "linux", target_os = "macos", windows),
+    target_arch = "x86_64"
+))]
 #[inline(never)]
 extern "C" fn early_cpu_check() {
+    #[cfg(test)]
+    EARLY_CPU_CHECK_RAN.store(true, std::sync::atomic::Ordering::Relaxed);
     if let Some(feature) = unsupported_feature() {
         early_exit_unsupported(feature);
     }
@@ -717,15 +820,107 @@ mod tests {
         }
     }
 
+    #[cfg(all(
+        any(target_os = "linux", target_os = "macos", windows),
+        target_arch = "x86_64"
+    ))]
+    #[test]
+    fn early_cpu_check_runs_before_main() {
+        assert!(EARLY_CPU_CHECK_RAN.load(std::sync::atomic::Ordering::Relaxed));
+    }
+
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    static LATER_CONSTRUCTORS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    fn record_later_constructor(ran: u8) {
+        let saw = if EARLY_CPU_CHECK_RAN.load(std::sync::atomic::Ordering::Relaxed) {
+            ran << 1
+        } else {
+            0
+        };
+        LATER_CONSTRUCTORS.fetch_or(ran | saw, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    extern "C" fn first_user_priority_constructor() {
+        record_later_constructor(0x01);
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    extern "C" fn last_user_priority_constructor() {
+        record_later_constructor(0x04);
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    extern "C" fn unprioritized_constructor() {
+        record_later_constructor(0x10);
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[used]
+    #[link_section = ".init_array.00102"]
+    static FIRST_USER_PRIORITY_CONSTRUCTOR: extern "C" fn() = first_user_priority_constructor;
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[used]
+    #[link_section = ".init_array.65535"]
+    static LAST_USER_PRIORITY_CONSTRUCTOR: extern "C" fn() = last_user_priority_constructor;
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[used]
+    #[link_section = ".init_array"]
+    static UNPRIORITIZED_CONSTRUCTOR: extern "C" fn() = unprioritized_constructor;
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[test]
+    fn early_cpu_check_runs_before_other_constructors() {
+        assert_eq!(
+            LATER_CONSTRUCTORS.load(std::sync::atomic::Ordering::Relaxed),
+            0x3F
+        );
+    }
+
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[test]
+    fn early_cpu_check_entry_has_external_linkage() {
+        extern "C" {
+            #[link_name = "arkchess_early_cpu_check"]
+            static EARLY_CPU_CHECK_BY_NAME: extern "C" fn();
+        }
+        let by_name = core::ptr::addr_of!(EARLY_CPU_CHECK_BY_NAME) as usize;
+        assert_eq!(by_name, core::ptr::addr_of!(EARLY_CPU_CHECK) as usize);
+    }
+
+    #[cfg(all(any(target_os = "linux", target_os = "macos"), target_arch = "x86_64"))]
+    fn raw_out_of(writer: &std::io::PipeWriter) -> RawOut {
+        use std::os::fd::AsRawFd;
+        writer.as_raw_fd()
+    }
+
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    fn raw_out_of(writer: &std::io::PipeWriter) -> RawOut {
+        use std::os::windows::io::AsRawHandle;
+        writer.as_raw_handle()
+    }
+
+    #[cfg(all(any(target_os = "linux", target_os = "macos"), target_arch = "x86_64"))]
+    const BAD_OUT: RawOut = -1;
+
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    const BAD_OUT: RawOut = core::ptr::null_mut();
+
+    #[cfg(all(
+        any(target_os = "linux", target_os = "macos", windows),
+        target_arch = "x86_64"
+    ))]
     #[test]
     fn raw_syscall_write_sends_every_byte_to_a_pipe() {
         use std::io::Read;
-        use std::os::fd::AsRawFd;
 
         for f in Feature::ALL {
             let (mut reader, writer) = std::io::pipe().unwrap();
-            assert!(raw_write_unsupported(writer.as_raw_fd(), f), "{:?}", f);
+            assert!(raw_write_unsupported(raw_out_of(&writer), f), "{:?}", f);
             drop(writer);
             let mut got = Vec::new();
             reader.read_to_end(&mut got).unwrap();
@@ -741,11 +936,37 @@ mod tests {
             reader.read_to_end(&mut got).unwrap();
             got
         });
-        assert!(raw_write_all(writer.as_raw_fd(), &big));
+        assert!(raw_write_all(raw_out_of(&writer), &big));
         drop(writer);
         assert_eq!(drain.join().unwrap(), big);
 
-        assert!(!raw_write_all(-1, b"x"));
-        assert!(raw_write_all(-1, b""));
+        assert!(!raw_write_all(BAD_OUT, b"x"));
+        assert!(raw_write_all(BAD_OUT, b""));
+    }
+
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn SetLastError(code: u32);
+        fn GetLastError() -> u32;
+    }
+
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[test]
+    fn raw_write_skips_write_file_for_null_or_invalid_handles() {
+        const MARK: u32 = 0x2000_0001;
+        for out in [core::ptr::null_mut(), INVALID_HANDLE_VALUE] {
+            unsafe { SetLastError(MARK) };
+            let wrote = raw_write_all(out, b"x");
+            let last = unsafe { GetLastError() };
+            assert!(!wrote, "{:?}", out);
+            assert_eq!(last, MARK, "{:?}", out);
+
+            unsafe { SetLastError(MARK) };
+            let wrote = raw_write_all(out, b"");
+            let last = unsafe { GetLastError() };
+            assert!(wrote, "{:?}", out);
+            assert_eq!(last, MARK, "{:?}", out);
+        }
     }
 }

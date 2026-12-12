@@ -29,6 +29,10 @@ fn startpos() -> Board {
     Board::from_fen(STARTPOS_FEN).expect("valid startpos FEN")
 }
 
+fn startpos_mode(chess960: bool) -> Board {
+    Board::from_fen_mode(STARTPOS_FEN, chess960).expect("valid startpos FEN")
+}
+
 fn flush_stdout() {
     let _ = io::stdout().flush();
 }
@@ -194,11 +198,15 @@ fn parse_go(line: &str, move_overhead: u64) -> SearchLimits {
     limits
 }
 
-fn print_bestmove(mv: Move, ponder: Move) {
+fn print_bestmove(board: &Board, mv: Move, ponder: Move) {
     if mv != MOVE_NULL && ponder != MOVE_NULL {
-        out!("bestmove {} ponder {}", mv.to_uci(), ponder.to_uci());
+        out!(
+            "bestmove {} ponder {}",
+            board.move_to_uci(mv),
+            board.move_to_uci(ponder)
+        );
     } else if mv != MOVE_NULL {
-        out!("bestmove {}", mv.to_uci());
+        out!("bestmove {}", board.move_to_uci(mv));
     } else {
         out!("bestmove 0000");
     }
@@ -238,6 +246,7 @@ struct UciState {
     search_thread: Option<JoinHandle<()>>,
     pending_bestmove: Option<Move>,
     ponder: Option<Arc<PonderState>>,
+    chess960: bool,
 }
 
 impl UciState {
@@ -260,6 +269,7 @@ impl UciState {
             search_thread: None,
             pending_bestmove: None,
             ponder: None,
+            chess960: false,
         }
     }
 
@@ -269,7 +279,7 @@ impl UciState {
             let _ = handle.join();
         }
         if let Some(mv) = self.pending_bestmove.take() {
-            print_bestmove(mv, MOVE_NULL);
+            print_bestmove(&self.board, mv, MOVE_NULL);
         }
     }
 
@@ -280,7 +290,7 @@ impl UciState {
         ponder.ponderhit();
         if self.search_thread.is_none() {
             if let Some(mv) = self.pending_bestmove.take() {
-                print_bestmove(mv, MOVE_NULL);
+                print_bestmove(&self.board, mv, MOVE_NULL);
             }
         }
     }
@@ -381,6 +391,13 @@ impl UciState {
                 }
             }
             "evalfile" => self.set_eval_file(&value),
+            "uci_chess960" => {
+                if value.eq_ignore_ascii_case("true") {
+                    self.set_chess960(true);
+                } else if value.eq_ignore_ascii_case("false") {
+                    self.set_chess960(false);
+                }
+            }
             "syzygypath" => self.set_syzygy_path(&value),
             "syzygyprobelimit" => {
                 if let Ok(n) = value.parse::<usize>() {
@@ -395,6 +412,20 @@ impl UciState {
         }
     }
 
+    fn set_chess960(&mut self, enabled: bool) {
+        if enabled == self.chess960 {
+            return;
+        }
+        self.chess960 = enabled;
+        self.tt.clear();
+        if let Ok(board) = Board::from_fen_mode(&self.board.to_fen(), enabled) {
+            self.board = board;
+        } else {
+            self.board = startpos_mode(enabled);
+        }
+        self.hash_history = vec![self.board.hash];
+    }
+
     fn handle_position(&mut self, line: &str) {
         self.stop_and_join_search();
 
@@ -406,7 +437,7 @@ impl UciState {
         let mut idx = 1usize;
         let mut board = if tokens[idx] == "startpos" {
             idx += 1;
-            startpos()
+            startpos_mode(self.chess960)
         } else if tokens[idx] == "fen" {
             idx += 1;
             let mut fen_parts = Vec::new();
@@ -415,7 +446,7 @@ impl UciState {
                 idx += 1;
             }
             let fen = fen_parts.join(" ");
-            match Board::from_fen(&fen) {
+            match Board::from_fen_mode(&fen, self.chess960) {
                 Ok(b) => b,
                 Err(e) => {
                     out!(
@@ -491,7 +522,7 @@ impl UciState {
                     &stop,
                     true,
                 );
-                print_bestmove(res.best_move, res.ponder_move);
+                print_bestmove(&board, res.best_move, res.ponder_move);
             });
 
         match spawned {
@@ -513,14 +544,14 @@ impl UciState {
         if infinite {
             self.pending_bestmove = Some(fallback);
         } else {
-            print_bestmove(fallback, MOVE_NULL);
+            print_bestmove(&self.board, fallback, MOVE_NULL);
         }
     }
 
     fn handle_newgame(&mut self) {
         self.stop_and_join_search();
         self.tt.clear();
-        self.board = startpos();
+        self.board = startpos_mode(self.chess960);
         self.hash_history = vec![self.board.hash];
     }
 
@@ -601,6 +632,7 @@ fn print_uci_id() {
         MAX_MULTIPV
     );
     out!("option name Ponder type check default false");
+    out!("option name UCI_Chess960 type check default false");
     out!("option name SyzygyPath type string default <empty>");
     out!(
         "option name SyzygyProbeLimit type spin default {} min 0 max {}",
@@ -798,6 +830,43 @@ mod tests {
         assert_eq!(limits.wtime, Some(1000));
         assert_eq!(limits.btime, Some(900));
         assert!(parse_go("go wtime 1000", 30).ponder.is_none());
+    }
+
+    #[test]
+    fn uci_chess960_ignores_values_other_than_true_and_false() {
+        let mut state = UciState::new();
+        state.handle_setoption("setoption name UCI_Chess960 value true");
+        assert!(state.chess960);
+        for bad in ["1", "yes", "", "TRUEX"] {
+            state.handle_setoption(&format!("setoption name UCI_Chess960 value {bad}"));
+            assert!(state.chess960, "value {bad:?} turned Chess960 off");
+        }
+        state.handle_setoption("setoption name UCI_Chess960 value FALSE");
+        assert!(!state.chess960);
+        state.handle_setoption("setoption name UCI_Chess960 value 0");
+        assert!(!state.chess960);
+    }
+
+    #[test]
+    fn switching_uci_chess960_clears_the_tt() {
+        let mut state = UciState::new();
+        let hash = 0x1234_5678_9ABC_DEF0u64;
+        for setting in ["true", "false"] {
+            state
+                .tt
+                .store(hash, MOVE_NULL, 10, 10, 5, crate::tt::BOUND_EXACT, 0);
+            assert!(state.tt.probe(hash).is_some());
+            state.handle_setoption(&format!("setoption name UCI_Chess960 value {setting}"));
+            assert!(
+                state.tt.probe(hash).is_none(),
+                "TT kept after UCI_Chess960 {setting}"
+            );
+        }
+        state
+            .tt
+            .store(hash, MOVE_NULL, 10, 10, 5, crate::tt::BOUND_EXACT, 0);
+        state.handle_setoption("setoption name UCI_Chess960 value false");
+        assert!(state.tt.probe(hash).is_some());
     }
 
     #[test]
