@@ -3,6 +3,7 @@ pub struct ZobristKeys {
     pub side: u64,
     pub castling: [u64; 16],
     pub ep_file: [u64; 8],
+    pub castle_rook_file: [[u64; 8]; 4],
 }
 
 pub static ZOBRIST: ZobristKeys = ZobristKeys::init();
@@ -57,11 +58,27 @@ impl ZobristKeys {
             f += 1;
         }
 
+        let mut castle_rook_file = [[0u64; 8]; 4];
+        let mut r = 0;
+        while r < 4 {
+            let default_file = if r % 2 == 0 { 7 } else { 0 };
+            let mut f = 0;
+            while f < 8 {
+                if f != default_file {
+                    seed = next_u64(seed);
+                    castle_rook_file[r][f] = mix(seed);
+                }
+                f += 1;
+            }
+            r += 1;
+        }
+
         Self {
             piece,
             side,
             castling,
             ep_file,
+            castle_rook_file,
         }
     }
 }

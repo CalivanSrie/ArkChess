@@ -3,7 +3,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use crate::bitboard::{pop_lsb, BLACK, KING, PAWN, ROOK, WHITE};
-use crate::board::Board;
+use crate::board::{castle_index, Board};
 use crate::movegen::{
     Move, FLAG_CAPTURE, FLAG_DOUBLE_PUSH, FLAG_EP, FLAG_KING_CASTLE, FLAG_PROMO_B,
     FLAG_PROMO_CAP_B, FLAG_PROMO_CAP_N, FLAG_PROMO_CAP_Q, FLAG_PROMO_CAP_R, FLAG_PROMO_N,
@@ -476,25 +476,10 @@ impl NnueNetwork {
                     );
                 }
             }
-            FLAG_KING_CASTLE => {
-                let (r_from, r_to) = if us == WHITE { (7, 5) } else { (63, 61) };
-                for p in 0..2 {
-                    let s1 = feature_index(p, us, KING, from);
-                    let s2 = feature_index(p, us, ROOK, r_from);
-                    let a1 = feature_index(p, us, KING, to);
-                    let a2 = feature_index(p, us, ROOK, r_to);
-                    sub_sub_add_add(
-                        &mut dst.side[p],
-                        &src.side[p],
-                        self.row(s1),
-                        self.row(s2),
-                        self.row(a1),
-                        self.row(a2),
-                    );
-                }
-            }
-            FLAG_QUEEN_CASTLE => {
-                let (r_from, r_to) = if us == WHITE { (0, 3) } else { (56, 59) };
+            FLAG_KING_CASTLE | FLAG_QUEEN_CASTLE => {
+                let queen_side = flag == FLAG_QUEEN_CASTLE;
+                let r_from = prev_board.castle_rooks[castle_index(us, queen_side)] as usize;
+                let r_to = (from & 56) + if queen_side { 3 } else { 5 };
                 for p in 0..2 {
                     let s1 = feature_index(p, us, KING, from);
                     let s2 = feature_index(p, us, ROOK, r_from);
@@ -954,6 +939,50 @@ mod tests {
         ] {
             assert!(flags_seen[flag as usize], "flag {} not exercised", flag);
         }
+    }
+
+    #[test]
+    fn incremental_update_matches_refresh_in_chess960() {
+        crate::bitboard::init();
+        let net = random_network(0x960_0960_0960_0960);
+        let mut rng = Xorshift64(0x960_5EED_0000_0001);
+        let mut castles = 0usize;
+        for line in crate::perft::CHESS960_TRICKY_EPD.lines() {
+            let (fen, _) = crate::perft::parse_epd_line(line).unwrap();
+            for _game in 0..10 {
+                let mut board = Board::from_fen_mode(fen, true).unwrap();
+                let mut acc = refreshed(&net, &board);
+                for ply in 0..80 {
+                    let legal = crate::movegen::generate_legal(&board);
+                    if legal.len() == 0 {
+                        break;
+                    }
+                    for &mv in legal.as_slice() {
+                        if mv.flag() == FLAG_KING_CASTLE || mv.flag() == FLAG_QUEEN_CASTLE {
+                            castles += 1;
+                            let mut dst = Accumulator::zeroed();
+                            net.update_accumulator(&acc, &mut dst, &board, mv);
+                            assert_same_acc(
+                                &dst,
+                                &refreshed(&net, &board.make(mv)),
+                                &format!("{} ply {} castle {}", fen, ply, board.move_to_uci(mv)),
+                            );
+                        }
+                    }
+                    let mv = legal.as_slice()[(rng.next() % legal.len() as u64) as usize];
+                    let mut next = Accumulator::zeroed();
+                    net.update_accumulator(&acc, &mut next, &board, mv);
+                    board = board.make(mv);
+                    acc = next;
+                    assert_same_acc(
+                        &acc,
+                        &refreshed(&net, &board),
+                        &format!("{} ply {}", fen, ply),
+                    );
+                }
+            }
+        }
+        assert!(castles > 100, "only {} castling moves exercised", castles);
     }
 
     #[test]

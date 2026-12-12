@@ -26,7 +26,8 @@
 - **[Bitboards](https://www.chessprogramming.org/Bitboards)** with **[magic bitboards](https://www.chessprogramming.org/Magic_Bitboards)** for sliding pieces
 - **[Zobrist hashing](https://www.chessprogramming.org/Zobrist_Hashing)**, updated incrementally
 - **[Legal move generation](https://www.chessprogramming.org/Move_Generation)** including castling, en passant and promotions
-- Verified with a built-in **[perft](https://www.chessprogramming.org/Perft)** suite
+- **[Chess960](https://www.chessprogramming.org/Chess960)** with the `UCI_Chess960` option, X-FEN and Shredder-FEN castling rights, and king-takes-rook castling moves
+- Verified with a built-in **[perft](https://www.chessprogramming.org/Perft)** suite for standard chess and Chess960
 
 ### 🧠 Search
 
@@ -56,7 +57,7 @@
 
 ### Download
 
-[Releases](https://github.com/CalivanSrie/ArkChess/releases) contain archives for Windows (`.zip`), Linux and macOS (`.tar.gz`) with the network already embedded. Each archive holds the `arkchess` binary (`arkchess.exe` on Windows), `LICENSE`, `THIRD_PARTY_LICENSES.md` and `README.md`. Archive names include the release tag, for example `arkchess-v1.1.0-linux-x86-64-v3.tar.gz` for version 1.1.0. `SHA256SUMS.txt` lists the SHA-256 of each archive.
+[Releases](https://github.com/CalivanSrie/ArkChess/releases) contain archives for Windows (`.zip`), Linux and macOS (`.tar.gz`) with the network already embedded. Each archive holds the `arkchess` binary (`arkchess.exe` on Windows), `LICENSE`, `THIRD_PARTY_LICENSES.md` and `README.md`. Archive names include the release tag, for example `arkchess-v1.2.0-linux-x86-64-v3.tar.gz` for version 1.2.0. `SHA256SUMS.txt` lists the SHA-256 of each archive.
 
 The binaries are self-contained: the Linux builds are static executables that run on any Linux distribution, including Alpine and older releases, the Windows builds include the C runtime, so no Visual C++ Redistributable is needed, and the macOS builds only use libraries that come with macOS.
 
@@ -76,9 +77,9 @@ Pick the build for your system:
 Linux and macOS:
 
 ```bash
-grep ' arkchess-v1.1.0-linux-x86-64-v3.tar.gz$' SHA256SUMS.txt | sha256sum -c -
-tar -xzf arkchess-v1.1.0-linux-x86-64-v3.tar.gz
-./arkchess-v1.1.0-linux-x86-64-v3/arkchess --version
+grep ' arkchess-v1.2.0-linux-x86-64-v3.tar.gz$' SHA256SUMS.txt | sha256sum -c -
+tar -xzf arkchess-v1.2.0-linux-x86-64-v3.tar.gz
+./arkchess-v1.2.0-linux-x86-64-v3/arkchess --version
 ```
 
 On macOS use `shasum -a 256 -c -` instead of `sha256sum -c -`.
@@ -86,19 +87,19 @@ On macOS use `shasum -a 256 -c -` instead of `sha256sum -c -`.
 Windows (PowerShell):
 
 ```powershell
-(Get-FileHash .\arkchess-v1.1.0-windows-x86-64-v3.zip -Algorithm SHA256).Hash.ToLower()
-Expand-Archive .\arkchess-v1.1.0-windows-x86-64-v3.zip -DestinationPath .
-.\arkchess-v1.1.0-windows-x86-64-v3\arkchess.exe --version
+(Get-FileHash .\arkchess-v1.2.0-windows-x86-64-v3.zip -Algorithm SHA256).Hash.ToLower()
+Expand-Archive .\arkchess-v1.2.0-windows-x86-64-v3.zip -DestinationPath .
+.\arkchess-v1.2.0-windows-x86-64-v3\arkchess.exe --version
 ```
 
 > [!IMPORTANT]
 > On Windows, compare the printed hash with the line for the same file in `SHA256SUMS.txt` before extracting.
 
 > [!WARNING]
-> The macOS binaries are not notarized by Apple, so macOS blocks them the first time. After checking the SHA-256, remove the quarantine flag before running: `xattr -d com.apple.quarantine arkchess-v1.1.0-macos-arm64/arkchess`. Alternatively, try to open it once, then choose **Open Anyway** in **System Settings → Privacy & Security**.
+> The macOS binaries are not notarized by Apple, so macOS blocks them the first time. After checking the SHA-256, remove the quarantine flag before running: `xattr -d com.apple.quarantine arkchess-v1.2.0-macos-arm64/arkchess`. Alternatively, try to open it once, then choose **Open Anyway** in **System Settings → Privacy & Security**.
 
 > [!NOTE]
-> Archives from version 1.0.1 onwards also carry a build provenance attestation from GitHub Actions. With the [GitHub CLI](https://cli.github.com/) you can check that an archive was built by this repository's release workflow: `gh attestation verify arkchess-v1.1.0-linux-x86-64-v3.tar.gz --repo CalivanSrie/ArkChess`.
+> Archives from version 1.0.1 onwards also carry a build provenance attestation from GitHub Actions. With the [GitHub CLI](https://cli.github.com/) you can check that an archive was built by this repository's release workflow: `gh attestation verify arkchess-v1.2.0-linux-x86-64-v3.tar.gz --repo CalivanSrie/ArkChess`.
 
 ### Build
 
@@ -135,7 +136,7 @@ The network `nets/net-001.bin` is embedded by default. To build without it, use 
 Run `arkchess` with no arguments to start the UCI protocol.
 
 > [!NOTE]
-> Standard chess only; Chess960 is not supported.
+> For Chess960, set `UCI_Chess960` to `true`. Castling moves are then read and written as the king taking its own rook (for example `e1h1`), and FEN castling rights may be given in X-FEN (`KQkq`) or Shredder-FEN (`HAha`) notation.
 
 | Option | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -145,6 +146,7 @@ Run `arkchess` with no arguments to start the UCI protocol.
 | `MoveOverhead` | spin | `30` | 0–5000 | Time in ms reserved per move for communication delay |
 | `MultiPV` | spin | `1` | 1–256 | Number of principal variations to report |
 | `Ponder` | check | `false` | | Allow pondering (`go ponder` / `ponderhit`) |
+| `UCI_Chess960` | check | `false` | | Play Chess960: Chess960 castling rules and king-takes-rook castling moves |
 | `SyzygyPath` | string | `<empty>` | | Syzygy tablebase folders, separated by `;` on Windows and `:` elsewhere |
 | `SyzygyProbeLimit` | spin | `7` | 0–7 | Maximum number of pieces to probe; `0` disables probing |
 
@@ -157,7 +159,7 @@ arkchess [uci]                     Start the UCI protocol
 arkchess bench [depth] [--net PATH] Search the bench positions to a fixed depth (default 12)
 arkchess perft <depth> [fen]       Count leaf nodes
 arkchess divide <depth> [fen]      Perft split by root move
-arkchess suite [max_depth]         Run the perft test suite
+arkchess suite [max_depth]         Run the perft test suite (standard, then Chess960; Chess960 to depth 5 unless max_depth is given)
 arkchess help                      Print the list of commands
 arkchess --version                 Print the engine name and version
 ```
@@ -187,6 +189,7 @@ Set `SyzygyPath` to the folder (or folders) holding the `.rtbw` and `.rtbz` file
 - [Chess Programming Wiki](https://www.chessprogramming.org/)
 - [bullet](https://github.com/jw1912/bullet) by jw1912, used to train the network on self-play games plus positions and Stockfish evaluations from the [Lichess evaluation database](https://database.lichess.org/#evals) (`lichess_db_eval`, CC0), which make up about 64% of the training positions
 - [PeSTO's evaluation function](https://www.chessprogramming.org/PeSTO%27s_Evaluation_Function) by Ronald Friederich, used when no network is loaded
+- [Chess960 Perft Results](https://www.chessprogramming.org/Chess960_Perft_Results) on the Chess Programming Wiki, the source of the 960 positions in the built-in Chess960 perft suite; the extra hard castling positions come from the perft tests of [Stockfish](https://github.com/official-stockfish/Stockfish), [python-chess](https://github.com/niklasf/python-chess) and [shakmaty](https://github.com/niklasf/shakmaty), and every node count was checked against shakmaty
 - [Syzygy tablebases](https://github.com/syzygy1/tb) by Ronald de Man
 - [shakmaty](https://github.com/niklasf/shakmaty) and [shakmaty-syzygy](https://github.com/niklasf/shakmaty-syzygy) by Niklas Fiekas (GPL-3.0-or-later), used for tablebase probing
 - [Lichess](https://lichess.org/), for the open database and the bot platform

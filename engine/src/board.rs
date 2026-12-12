@@ -17,6 +17,8 @@ pub const CASTLE_WQ: u8 = 1 << 1;
 pub const CASTLE_BK: u8 = 1 << 2;
 pub const CASTLE_BQ: u8 = 1 << 3;
 
+pub const DEFAULT_CASTLE_ROOKS: [u8; 4] = [7, 0, 63, 56];
+
 pub const STARTPOS_FEN: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 const MAX_PIECES_PER_SIDE: u32 = 16;
@@ -52,6 +54,13 @@ pub struct Board {
     pub halfmove: u16,
     pub fullmove: u16,
     pub hash: u64,
+    pub castle_rooks: [u8; 4],
+    pub chess960: bool,
+}
+
+#[inline(always)]
+pub const fn castle_index(color: usize, queen_side: bool) -> usize {
+    color * 2 + queen_side as usize
 }
 
 impl Board {
@@ -66,6 +75,8 @@ impl Board {
             halfmove: 0,
             fullmove: 1,
             hash: 0,
+            castle_rooks: DEFAULT_CASTLE_ROOKS,
+            chess960: false,
         }
     }
 
@@ -110,8 +121,22 @@ impl Board {
         if self.side == BLACK {
             h ^= ZOBRIST.side;
         }
-        h ^= ZOBRIST.castling[self.castling as usize];
+        h ^= self.castling_hash_key();
         h ^= self.ep_hash_key();
+        h
+    }
+
+    #[inline]
+    fn castling_hash_key(&self) -> u64 {
+        let mut h = ZOBRIST.castling[self.castling as usize];
+        if self.chess960 {
+            let mut rights = self.castling;
+            while rights != 0 {
+                let idx = rights.trailing_zeros() as usize;
+                h ^= ZOBRIST.castle_rook_file[idx][(self.castle_rooks[idx] & 7) as usize];
+                rights &= rights - 1;
+            }
+        }
         h
     }
 
@@ -169,6 +194,22 @@ impl Board {
     }
 
     pub fn from_fen(fen: &str) -> Result<Self, String> {
+        Self::from_fen_mode(fen, false)
+    }
+
+    pub fn from_fen_any(fen: &str) -> Result<Self, String> {
+        let mut b = Self::from_fen_mode(fen, true)?;
+        let shredder = fen.split_whitespace().nth(2).is_some_and(|c| {
+            c.chars()
+                .any(|ch| matches!(ch.to_ascii_lowercase(), 'a'..='h'))
+        });
+        if b.castling_is_standard() && !shredder {
+            b.chess960 = false;
+        }
+        Ok(b)
+    }
+
+    pub fn from_fen_mode(fen: &str, chess960: bool) -> Result<Self, String> {
         let parts: Vec<&str> = fen.split_whitespace().collect();
         if parts.len() != 4 && parts.len() != 6 {
             return Err(format!(
@@ -178,6 +219,7 @@ impl Board {
         }
 
         let mut b = Self::empty();
+        b.chess960 = chess960;
 
         let ranks: Vec<&str> = parts[0].split('/').collect();
         if ranks.len() != 8 {
@@ -231,12 +273,16 @@ impl Board {
 
         if parts[2] != "-" {
             for ch in parts[2].chars() {
-                match ch {
-                    'K' => b.castling |= CASTLE_WK,
-                    'Q' => b.castling |= CASTLE_WQ,
-                    'k' => b.castling |= CASTLE_BK,
-                    'q' => b.castling |= CASTLE_BQ,
-                    _ => return Err(format!("invalid FEN castling char '{ch}'")),
+                if chess960 {
+                    b.parse_castling_960(ch)?;
+                } else {
+                    match ch {
+                        'K' => b.castling |= CASTLE_WK,
+                        'Q' => b.castling |= CASTLE_WQ,
+                        'k' => b.castling |= CASTLE_BK,
+                        'q' => b.castling |= CASTLE_BQ,
+                        _ => return Err(format!("invalid FEN castling char '{ch}'")),
+                    }
                 }
             }
         }
@@ -258,6 +304,56 @@ impl Board {
         b.normalize_and_validate()
             .map_err(|e| format!("invalid FEN: {e}"))?;
         Ok(b)
+    }
+
+    fn parse_castling_960(&mut self, ch: char) -> Result<(), String> {
+        let color = if ch.is_ascii_uppercase() {
+            WHITE
+        } else {
+            BLACK
+        };
+        let base = if color == WHITE { 0 } else { 56 };
+        let king = self.pieces[KING] & self.colors[color] & (0xFFu64 << base);
+        if !matches!(ch.to_ascii_lowercase(), 'k' | 'q' | 'a'..='h') {
+            return Err(format!("invalid FEN castling char '{ch}'"));
+        }
+        if king.count_ones() != 1 {
+            return Ok(());
+        }
+        let king_file = king.trailing_zeros() as usize - base;
+        let rooks = self.pieces[ROOK] & self.colors[color];
+        let rook_file = match ch.to_ascii_lowercase() {
+            'k' => (king_file + 1..8)
+                .rev()
+                .find(|&f| rooks & sq_bb(base + f) != 0),
+            'q' => (0..king_file).find(|&f| rooks & sq_bb(base + f) != 0),
+            c => {
+                let f = (c as u8 - b'a') as usize;
+                (rooks & sq_bb(base + f) != 0).then_some(f)
+            }
+        };
+        let Some(rook_file) = rook_file else {
+            return Ok(());
+        };
+        if rook_file == king_file {
+            return Ok(());
+        }
+        let idx = castle_index(color, rook_file < king_file);
+        self.castling |= 1 << idx;
+        self.castle_rooks[idx] = (base + rook_file) as u8;
+        Ok(())
+    }
+
+    pub fn castling_is_standard(&self) -> bool {
+        for (idx, &default_sq) in DEFAULT_CASTLE_ROOKS.iter().enumerate() {
+            if self.castling & (1 << idx) != 0 {
+                let king_sq = if idx < 2 { 4 } else { 60 };
+                if self.castle_rooks[idx] != default_sq || !self.has_piece(idx / 2, KING, king_sq) {
+                    return false;
+                }
+            }
+        }
+        true
     }
 
     pub fn normalize_and_validate(&mut self) -> Result<(), String> {
@@ -302,6 +398,7 @@ impl Board {
         }
 
         self.castling &= self.possible_castling_rights();
+        self.reset_lost_castle_rooks();
 
         if let Some(ep_sq) = self.ep {
             if !self.is_plausible_ep_square(ep_sq as usize) {
@@ -318,6 +415,9 @@ impl Board {
     }
 
     fn possible_castling_rights(&self) -> u8 {
+        if self.chess960 {
+            return self.possible_castling_rights_960();
+        }
         let mut rights = 0u8;
         if self.has_piece(WHITE, KING, 4) {
             if self.has_piece(WHITE, ROOK, 7) {
@@ -336,6 +436,74 @@ impl Board {
             }
         }
         rights
+    }
+
+    fn possible_castling_rights_960(&self) -> u8 {
+        let mut rights = 0u8;
+        for idx in 0..4 {
+            let color = idx / 2;
+            let base = if color == WHITE { 0 } else { 56 };
+            let king = self.pieces[KING] & self.colors[color] & (0xFFu64 << base);
+            if king.count_ones() != 1 {
+                continue;
+            }
+            let king_sq = king.trailing_zeros() as usize;
+            let rook_sq = self.castle_rooks[idx] as usize;
+            let on_rank = rook_sq >= base && rook_sq < base + 8;
+            let correct_side = if idx & 1 == 0 {
+                rook_sq > king_sq
+            } else {
+                rook_sq < king_sq
+            };
+            if on_rank && correct_side && self.has_piece(color, ROOK, rook_sq) {
+                rights |= 1 << idx;
+            }
+        }
+        rights
+    }
+
+    fn castling_char(&self, idx: usize) -> char {
+        let letter = if idx & 1 == 0 { 'K' } else { 'Q' };
+        if !self.chess960 {
+            return if idx < 2 {
+                letter
+            } else {
+                letter.to_ascii_lowercase()
+            };
+        }
+        let color = idx / 2;
+        let base = if color == WHITE { 0 } else { 56 };
+        let rook_sq = self.castle_rooks[idx] as usize;
+        let rooks = self.pieces[ROOK] & self.colors[color];
+        let beyond = if idx & 1 == 0 {
+            (rook_sq + 1..base + 8).any(|sq| rooks & sq_bb(sq) != 0)
+        } else {
+            (base..rook_sq).any(|sq| rooks & sq_bb(sq) != 0)
+        };
+        let ch = if beyond {
+            (b'A' + (rook_sq - base) as u8) as char
+        } else {
+            letter
+        };
+        if color == WHITE {
+            ch
+        } else {
+            ch.to_ascii_lowercase()
+        }
+    }
+
+    pub fn move_to_uci(&self, mv: Move) -> String {
+        let flag = mv.flag();
+        if self.chess960 && (flag == FLAG_KING_CASTLE || flag == FLAG_QUEEN_CASTLE) {
+            let color = if mv.from() < 8 { WHITE } else { BLACK };
+            let rook_sq = self.castle_rooks[castle_index(color, flag == FLAG_QUEEN_CASTLE)];
+            let f = sq_to_str(mv.from());
+            let t = sq_to_str(rook_sq as usize);
+            return [f[0] as char, f[1] as char, t[0] as char, t[1] as char]
+                .iter()
+                .collect();
+        }
+        mv.to_uci()
     }
 
     fn is_plausible_ep_square(&self, ep_sq: usize) -> bool {
@@ -397,17 +565,10 @@ impl Board {
         if self.castling == 0 {
             s.push('-');
         } else {
-            if self.castling & CASTLE_WK != 0 {
-                s.push('K');
-            }
-            if self.castling & CASTLE_WQ != 0 {
-                s.push('Q');
-            }
-            if self.castling & CASTLE_BK != 0 {
-                s.push('k');
-            }
-            if self.castling & CASTLE_BQ != 0 {
-                s.push('q');
+            for idx in 0..4 {
+                if self.castling & (1 << idx) != 0 {
+                    s.push(self.castling_char(idx));
+                }
             }
         }
 
@@ -475,7 +636,7 @@ impl Board {
             b.ep = None;
         }
 
-        b.hash ^= ZOBRIST.castling[b.castling as usize];
+        b.hash ^= b.castling_hash_key();
 
         let moving_piece = (b.mailbox[from] % 6) as usize;
 
@@ -493,22 +654,14 @@ impl Board {
                 b.ep = Some(((from + to) / 2) as u8);
                 b.halfmove = 0;
             }
-            FLAG_KING_CASTLE => {
-                b.move_piece(us, KING, from, to);
-                if us == WHITE {
-                    b.move_piece(WHITE, ROOK, 7, 5);
-                } else {
-                    b.move_piece(BLACK, ROOK, 63, 61);
-                }
-                b.halfmove = b.halfmove.saturating_add(1);
-            }
-            FLAG_QUEEN_CASTLE => {
-                b.move_piece(us, KING, from, to);
-                if us == WHITE {
-                    b.move_piece(WHITE, ROOK, 0, 3);
-                } else {
-                    b.move_piece(BLACK, ROOK, 56, 59);
-                }
+            FLAG_KING_CASTLE | FLAG_QUEEN_CASTLE => {
+                let queen_side = flag == FLAG_QUEEN_CASTLE;
+                let rook_from = b.castle_rooks[castle_index(us, queen_side)] as usize;
+                let rook_to = (from & 56) + if queen_side { 3 } else { 5 };
+                b.remove_piece(us, KING, from);
+                b.remove_piece(us, ROOK, rook_from);
+                b.put_piece(us, KING, to);
+                b.put_piece(us, ROOK, rook_to);
                 b.halfmove = b.halfmove.saturating_add(1);
             }
             FLAG_CAPTURE => {
@@ -540,8 +693,12 @@ impl Board {
             _ => unreachable!("invalid move flag"),
         }
 
-        b.castling &= CASTLING_MASK[from] & CASTLING_MASK[to];
-        b.hash ^= ZOBRIST.castling[b.castling as usize];
+        if !b.chess960 {
+            b.castling &= CASTLING_MASK[from] & CASTLING_MASK[to];
+        } else if b.castling != 0 {
+            b.update_castling_960(from, to, moving_piece == KING);
+        }
+        b.hash ^= b.castling_hash_key();
 
         if us == BLACK {
             b.fullmove = b.fullmove.saturating_add(1);
@@ -555,13 +712,44 @@ impl Board {
         b
     }
 
+    fn update_castling_960(&mut self, from: usize, to: usize, king_moved: bool) {
+        let mut keep = self.castling;
+        if king_moved {
+            keep &= !(3 << (self.side * 2));
+        }
+        for idx in 0..4 {
+            let rook_sq = self.castle_rooks[idx] as usize;
+            if keep & (1 << idx) != 0 && (rook_sq == from || rook_sq == to) {
+                keep &= !(1 << idx);
+            }
+        }
+        if keep != self.castling {
+            self.castling = keep;
+            self.reset_lost_castle_rooks();
+        }
+    }
+
+    fn reset_lost_castle_rooks(&mut self) {
+        let rights = self.castling;
+        for (idx, (rook, default)) in self
+            .castle_rooks
+            .iter_mut()
+            .zip(DEFAULT_CASTLE_ROOKS)
+            .enumerate()
+        {
+            if rights & (1 << idx) == 0 {
+                *rook = default;
+            }
+        }
+    }
+
     pub fn parse_uci_move(&self, s: &str) -> Option<Move> {
         let trimmed = s.trim();
         generate_legal(self)
             .as_slice()
             .iter()
             .copied()
-            .find(|mv| mv.to_uci().eq_ignore_ascii_case(trimmed))
+            .find(|&mv| self.move_to_uci(mv).eq_ignore_ascii_case(trimmed))
     }
 }
 
@@ -726,6 +914,232 @@ mod tests {
             }
         }
         assert!(ep_seen > 100);
+    }
+
+    fn accepts_960(fen: &str) -> Board {
+        Board::from_fen_mode(fen, true).unwrap_or_else(|e| panic!("expected {fen} to parse: {e}"))
+    }
+
+    #[test]
+    fn chess960_fen_reads_shredder_and_x_fen() {
+        let b = accepts_960("bqnb1rkr/pp3ppp/3ppn2/2p5/5P2/P2P4/NPP1P1PP/BQ1BNRKR w HFhf - 2 9");
+        assert_eq!(b.castling, 0x0F);
+        assert_eq!(b.castle_rooks, [7, 5, 63, 61]);
+        assert_eq!(
+            b.to_fen(),
+            "bqnb1rkr/pp3ppp/3ppn2/2p5/5P2/P2P4/NPP1P1PP/BQ1BNRKR w KQkq - 2 9"
+        );
+        let x = accepts_960(&b.to_fen());
+        assert_eq!(x, b);
+
+        let inner = accepts_960("rr6/2kpp3/1ppn2p1/p2b1q1p/P4P1P/1PNN2P1/2PP4/1K2R2R b E - 1 20");
+        assert_eq!(inner.castling, CASTLE_WK);
+        assert_eq!(inner.castle_rooks[0], 4);
+        assert_eq!(
+            inner.to_fen(),
+            "rr6/2kpp3/1ppn2p1/p2b1q1p/P4P1P/1PNN2P1/2PP4/1K2R2R b E - 1 20"
+        );
+        assert_eq!(accepts_960(&inner.to_fen()), inner);
+
+        let outer = accepts_960("rr6/2kpp3/1ppn2p1/p2b1q1p/P4P1P/1PNN2P1/2PP4/1K2R2R b K - 1 20");
+        assert_eq!(outer.castle_rooks[0], 7);
+        assert_eq!(
+            outer.to_fen(),
+            "rr6/2kpp3/1ppn2p1/p2b1q1p/P4P1P/1PNN2P1/2PP4/1K2R2R b K - 1 20"
+        );
+
+        let start = accepts_960("nrbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/NRBQKBNR w KQkq - 0 1");
+        assert_eq!(start.castle_rooks, [7, 1, 63, 57]);
+        assert_eq!(
+            start.to_fen(),
+            "nrbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/NRBQKBNR w KQkq - 0 1"
+        );
+        assert_eq!(
+            accepts_960("nrbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/NRBQKBNR w HBhb - 0 1"),
+            start
+        );
+        assert_eq!(start.hash, start.compute_hash());
+    }
+
+    #[test]
+    fn chess960_fen_drops_impossible_rights() {
+        let b = accepts_960("4k3/8/8/8/8/8/8/R3K1N1 w GA - 0 1");
+        assert_eq!(b.castling, CASTLE_WQ);
+        assert_eq!(b.castle_rooks, [7, 0, 63, 56]);
+        let b = accepts_960("4k3/8/8/8/8/8/4K3/R6R w HA - 0 1");
+        assert_eq!(b.castling, 0);
+        assert!(Board::from_fen_mode("4k3/8/8/8/8/8/8/R3K2R w XA - 0 1", true).is_err());
+    }
+
+    #[test]
+    fn standard_mode_keeps_standard_castling_semantics() {
+        assert!(
+            Board::from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w HAha - 0 1").is_err()
+        );
+        let b = accepts("nrbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/NRBQKBNR w KQkq - 0 1");
+        assert_eq!(b.castling, CASTLE_WK | CASTLE_BK);
+        let castle = b.parse_uci_move("e1g1");
+        assert!(castle.is_none());
+        let standard = accepts(STARTPOS_FEN);
+        let after = play(
+            STARTPOS_FEN,
+            &["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6"],
+        );
+        assert!(after[6].parse_uci_move("e1g1").is_some());
+        assert!(after[6].parse_uci_move("e1h1").is_none());
+        assert_eq!(standard.castle_rooks, DEFAULT_CASTLE_ROOKS);
+        assert!(!standard.chess960);
+    }
+
+    #[test]
+    fn chess960_castling_moves_use_king_takes_rook_notation() {
+        let b = accepts_960("k4r2/8/8/8/8/7p/7P/6KR w H - 0 1");
+        let legal = generate_legal(&b);
+        assert_eq!(legal.len(), 1);
+        let mv = legal.as_slice()[0];
+        assert_eq!(mv.flag(), FLAG_KING_CASTLE);
+        assert_eq!(b.move_to_uci(mv), "g1h1");
+        assert_eq!(b.parse_uci_move("g1h1"), Some(mv));
+        let after = b.make(mv);
+        assert_eq!(after.to_fen(), "k4r2/8/8/8/8/7p/7P/5RK1 b - - 1 1");
+        assert_eq!(after.hash, after.compute_hash());
+
+        let q = accepts_960("4k3/8/8/8/8/8/8/1R1K4 w B - 0 1");
+        let mv = q.parse_uci_move("d1b1").expect("queen-side castle");
+        assert_eq!(mv.flag(), FLAG_QUEEN_CASTLE);
+        assert_eq!(q.make(mv).to_fen(), "4k3/8/8/8/8/8/8/2KR4 b - - 1 1");
+        assert!(q
+            .parse_uci_move("d1c1")
+            .is_some_and(|m| m.flag() == FLAG_QUIET));
+
+        let pinned = accepts_960("4k3/8/8/8/8/8/8/rR1K4 w B - 0 1");
+        assert!(pinned.parse_uci_move("d1b1").is_none());
+
+        let swap = accepts_960("4k3/8/8/8/8/8/8/5KR1 w G - 0 1");
+        let mv = swap.parse_uci_move("f1g1").expect("king and rook swap");
+        assert_eq!(swap.make(mv).to_fen(), "4k3/8/8/8/8/8/8/5RK1 b - - 1 1");
+    }
+
+    #[test]
+    fn chess960_hash_and_fen_stay_consistent_in_random_games() {
+        let mut seed = 0x0960_0960_DEAD_BEEFu64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let mut castles = 0usize;
+        let tricky = include_str!("../tests/perft/chess960_tricky.epd");
+        let all = include_str!("../tests/perft/chess960.epd");
+        for line in tricky.lines().chain(all.lines().step_by(37)) {
+            let fen = line.split(';').next().unwrap().trim();
+            for _game in 0..8 {
+                let mut b = accepts_960(fen);
+                assert_eq!(accepts_960(&b.to_fen()), b, "{fen}");
+                for _ in 0..120 {
+                    let legal = generate_legal(&b);
+                    if legal.len() == 0 {
+                        break;
+                    }
+                    let mv = legal.as_slice()[(next() % legal.len() as u64) as usize];
+                    assert_eq!(b.parse_uci_move(&b.move_to_uci(mv)), Some(mv));
+                    if mv.flag() == FLAG_KING_CASTLE || mv.flag() == FLAG_QUEEN_CASTLE {
+                        castles += 1;
+                    }
+                    b = b.make(mv);
+                    assert_eq!(b.hash, b.compute_hash(), "after {}", mv.to_uci());
+                    let reparsed = accepts_960(&b.to_fen());
+                    assert_eq!(reparsed, b, "fen {}", b.to_fen());
+                }
+            }
+        }
+        assert!(castles > 50, "only {castles} castles");
+    }
+
+    #[test]
+    fn chess960_hash_depends_on_castling_rook_file() {
+        let inner = accepts_960("rr6/2kpp3/1ppn2p1/p2b1q1p/P4P1P/1PNN2P1/2PP4/1K2R2R b E - 1 20");
+        let outer = accepts_960("rr6/2kpp3/1ppn2p1/p2b1q1p/P4P1P/1PNN2P1/2PP4/1K2R2R b K - 1 20");
+        assert_eq!(inner.castling, outer.castling);
+        assert_ne!(inner.castle_rooks, outer.castle_rooks);
+        assert_ne!(inner.hash, outer.hash);
+        assert_eq!(inner.hash, inner.compute_hash());
+        assert_eq!(outer.hash, outer.compute_hash());
+        let mv = generate_legal(&inner)
+            .as_slice()
+            .iter()
+            .copied()
+            .find(|&m| m.flag() == FLAG_QUIET && inner.mailbox[m.from()] % 6 == PAWN as u8)
+            .expect("a quiet pawn move");
+        let (a, b) = (inner.make(mv), outer.make(mv));
+        assert_ne!(a.hash, b.hash);
+        assert_eq!(a.hash, a.compute_hash());
+        assert_eq!(b.hash, b.compute_hash());
+    }
+
+    #[test]
+    fn chess960_hash_of_standard_rook_files_matches_standard_mode() {
+        for fen in [
+            STARTPOS_FEN,
+            "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1",
+            "r3k2r/8/8/8/8/8/8/R3K2R w Kq - 0 1",
+        ] {
+            assert_eq!(accepts_960(fen).hash, accepts(fen).hash, "{fen}");
+        }
+    }
+
+    #[test]
+    fn chess960_file_letter_without_rook_keeps_other_rights() {
+        for fen in [
+            "4k3/8/8/8/8/8/8/R3K1NR w HG - 0 1",
+            "4k3/8/8/8/8/8/8/R3K1NR w KG - 0 1",
+        ] {
+            let b = accepts_960(fen);
+            assert_eq!(b.castling, CASTLE_WK, "{fen}");
+            assert_eq!(b.castle_rooks[0], 7, "{fen}");
+            assert_eq!(b.to_fen(), "4k3/8/8/8/8/8/8/R3K1NR w K - 0 1", "{fen}");
+        }
+    }
+
+    #[test]
+    fn from_fen_any_keeps_chess960_for_shredder_letters() {
+        let shredder = Board::from_fen_any("r3k2r/8/8/8/8/8/8/R3K2R w HAha - 0 1").unwrap();
+        assert!(shredder.chess960);
+        let castles: Vec<String> = generate_legal(&shredder)
+            .as_slice()
+            .iter()
+            .filter(|m| m.flag() == FLAG_KING_CASTLE || m.flag() == FLAG_QUEEN_CASTLE)
+            .map(|&m| shredder.move_to_uci(m))
+            .collect();
+        assert_eq!(castles.len(), 2);
+        assert!(castles.contains(&"e1h1".to_string()), "{castles:?}");
+        assert!(castles.contains(&"e1a1".to_string()), "{castles:?}");
+        assert!(
+            !Board::from_fen_any("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1")
+                .unwrap()
+                .chess960
+        );
+    }
+
+    #[test]
+    fn chess960_castling_edge_cases() {
+        let b = accepts_960("4k3/8/8/8/8/8/8/3RK3 w D - 0 1");
+        let mv = b
+            .parse_uci_move("e1d1")
+            .expect("castle with the rook on its target square");
+        assert_eq!(b.make(mv).to_fen(), "4k3/8/8/8/8/8/8/2KR4 b - - 1 1");
+
+        let b = accepts_960("4k3/8/8/8/8/8/8/R2RK3 w A - 0 1");
+        assert_eq!(b.parse_uci_move("e1a1"), None);
+
+        let b = accepts_960("1r2k1r1/8/8/8/8/8/8/1R2K1R1 b GBgb - 0 1");
+        let mv = b
+            .parse_uci_move("g8g1")
+            .expect("rook takes the castling rook");
+        let after = b.make(mv);
+        assert_eq!(after.to_fen(), "1r2k3/8/8/8/8/8/8/1R2K1r1 w Qq - 0 2");
+        assert_eq!(after.hash, after.compute_hash());
     }
 
     #[test]
