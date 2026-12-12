@@ -1,9 +1,9 @@
 use crate::bitboard::{
     bishop_attacks, king_attacks, knight_attacks, pawn_attacks, pop_lsb, queen_attacks,
-    rook_attacks, sq_to_str, BISHOP, BLACK, FILE_A, FILE_H, KING, KNIGHT, PAWN, QUEEN, RANK_1,
-    RANK_3, RANK_6, RANK_8, ROOK, WHITE,
+    rook_attacks, sq_to_str, BISHOP, FILE_A, FILE_H, KING, KNIGHT, PAWN, QUEEN, RANK_1, RANK_3,
+    RANK_6, RANK_8, ROOK, WHITE,
 };
-use crate::board::{Board, CASTLE_BK, CASTLE_BQ, CASTLE_WK, CASTLE_WQ};
+use crate::board::{castle_index, Board};
 
 pub const FLAG_QUIET: u16 = 0;
 pub const FLAG_DOUBLE_PUSH: u16 = 1;
@@ -109,6 +109,12 @@ impl MoveList {
     pub fn as_slice(&self) -> &[Move] {
         &self.moves[..self.len]
     }
+}
+
+#[inline(always)]
+fn span(a: usize, b: usize) -> u64 {
+    let (lo, hi) = if a < b { (a, b) } else { (b, a) };
+    ((2u64 << hi).wrapping_sub(1)) & !((1u64 << lo) - 1)
 }
 
 #[inline(always)]
@@ -310,37 +316,36 @@ fn generate_pseudo_legal(board: &Board) -> MoveList {
         list.push(Move::new(ksq, to, FLAG_CAPTURE));
     }
 
-    if us == WHITE {
-        if (board.castling & (CASTLE_WK | CASTLE_WQ)) != 0 && !board.in_check() {
-            if (board.castling & CASTLE_WK) != 0
-                && (occ & ((1u64 << 5) | (1u64 << 6))) == 0
-                && !board.is_attacked(5, BLACK)
-                && !board.is_attacked(6, BLACK)
-            {
-                list.push(Move::new(4, 6, FLAG_KING_CASTLE));
+    let rights = board.castling & if us == WHITE { 0b0011 } else { 0b1100 };
+    if rights != 0 && !board.in_check() {
+        let base = ksq & 56;
+        for (queen_side, flag, king_file, rook_file) in [
+            (false, FLAG_KING_CASTLE, 6, 5),
+            (true, FLAG_QUEEN_CASTLE, 2, 3),
+        ] {
+            let idx = castle_index(us, queen_side);
+            if rights & (1 << idx) == 0 {
+                continue;
             }
-            if (board.castling & CASTLE_WQ) != 0
-                && (occ & ((1u64 << 1) | (1u64 << 2) | (1u64 << 3))) == 0
-                && !board.is_attacked(3, BLACK)
-                && !board.is_attacked(2, BLACK)
-            {
-                list.push(Move::new(4, 2, FLAG_QUEEN_CASTLE));
+            let rsq = board.castle_rooks[idx] as usize;
+            let kdst = base + king_file;
+            let rdst = base + rook_file;
+            let king_path = span(ksq, kdst);
+            let blockers = occ & !(1u64 << ksq) & !(1u64 << rsq);
+            if (king_path | span(rsq, rdst)) & blockers != 0 {
+                continue;
             }
-        }
-    } else if (board.castling & (CASTLE_BK | CASTLE_BQ)) != 0 && !board.in_check() {
-        if (board.castling & CASTLE_BK) != 0
-            && (occ & ((1u64 << 61) | (1u64 << 62))) == 0
-            && !board.is_attacked(61, WHITE)
-            && !board.is_attacked(62, WHITE)
-        {
-            list.push(Move::new(60, 62, FLAG_KING_CASTLE));
-        }
-        if (board.castling & CASTLE_BQ) != 0
-            && (occ & ((1u64 << 57) | (1u64 << 58) | (1u64 << 59))) == 0
-            && !board.is_attacked(59, WHITE)
-            && !board.is_attacked(58, WHITE)
-        {
-            list.push(Move::new(60, 58, FLAG_QUEEN_CASTLE));
+            let mut transit = king_path & !(1u64 << ksq);
+            let mut safe = true;
+            while transit != 0 {
+                if board.is_attacked(pop_lsb(&mut transit), them) {
+                    safe = false;
+                    break;
+                }
+            }
+            if safe {
+                list.push(Move::new(ksq, kdst, flag));
+            }
         }
     }
 

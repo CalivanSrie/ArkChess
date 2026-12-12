@@ -118,6 +118,16 @@ jobs:
             file "target-musl-${cpu}/x86_64-unknown-linux-musl/release/arkchess" | tee file.txt
             grep -q 'statically linked\|static-pie linked' file.txt
           done
+      - name: Code run before main in the x86-64-v3 build uses only baseline x86-64 instructions
+        env:
+          CARGO_TARGET_DIR: target-asm-musl-x86-64-v3
+          RUSTFLAGS: -C target-cpu=x86-64-v3 -C target-feature=+crt-static
+        run: |
+          cargo rustc --release --locked --bin arkchess --target x86_64-unknown-linux-musl -- --emit asm
+          shopt -s nullglob
+          ASM=("${CARGO_TARGET_DIR}"/x86_64-unknown-linux-musl/release/deps/arkchess*.s)
+          test "${#ASM[@]}" -eq 1
+          bash ../.github/scripts/check-early-cpu-asm.sh "${ASM[0]}"
       - name: cargo test (static musl, as released)
         env:
           CARGO_TARGET_DIR: target-musl-x86-64
@@ -172,6 +182,109 @@ jobs:
             cat out.txt err.txt
             test "$RC" -eq 1
             grep -q '^ArkChess cannot run on this CPU' err.txt
+            test ! -s out.txt
+          done
+
+  old-cpu-windows:
+    name: Old CPU on Windows (Intel SDE Pentium 4, Merom, Nehalem, Sandy Bridge)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+        working-directory: engine
+    env:
+      SDE_URL: https://downloadmirror.intel.com/924984/sde-external-10.13.1-2026-07-28-win.tar.xz
+      SDE_SHA256: 74e626ede09b0baa5011fc9e51b58627ea92c3fc0bae5fd7db34b490f335f651
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      CARGO_PROFILE_RELEASE_DEBUG: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - name: Install Intel SDE
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 --retry-delay 5 --retry-all-errors --connect-timeout 30 --max-time 300 -o sde.tar.xz "$SDE_URL"
+          echo "${SDE_SHA256} *sde.tar.xz" | sha256sum -c -
+          rm -rf sde
+          mkdir -p sde
+          tar -xJf sde.tar.xz -C sde --strip-components=1
+          rm sde.tar.xz
+          "$(cygpath -u "$RUNNER_TEMP")/sde/sde.exe" -version
+      - name: Build x86-64 and x86-64-v3 (static C runtime, as released)
+        run: |
+          for cpu in x86-64 x86-64-v3; do
+            CARGO_TARGET_DIR="target-${cpu}" RUSTFLAGS="-C target-cpu=${cpu} -C target-feature=+crt-static" cargo build --release --locked --target x86_64-pc-windows-msvc
+          done
+      - name: Code run before main in the x86-64-v3 build uses only baseline x86-64 instructions
+        env:
+          CARGO_TARGET_DIR: target-asm-x86-64-v3
+          RUSTFLAGS: -C target-cpu=x86-64-v3 -C target-feature=+crt-static
+        run: |
+          cargo rustc --release --locked --bin arkchess --target x86_64-pc-windows-msvc -- --emit asm
+          shopt -s nullglob
+          ASM=("${CARGO_TARGET_DIR}"/x86_64-pc-windows-msvc/release/deps/arkchess*.s)
+          test "${#ASM[@]}" -eq 1
+          bash ../.github/scripts/check-early-cpu-asm.sh "${ASM[0]}"
+      - name: x86-64 and x86-64-v3 builds give the same bench on this runner
+        run: |
+          V1="$(cygpath -w "${PWD}/target-x86-64/x86_64-pc-windows-msvc/release/arkchess.exe")"
+          V3="$(cygpath -w "${PWD}/target-x86-64-v3/x86_64-pc-windows-msvc/release/arkchess.exe")"
+          EXPECTED="ArkChess $(grep -m 1 -E '^version = "' Cargo.toml | cut -d '"' -f 2)"
+          for BIN in "$V1" "$V3"; do
+            VERSION="$("$BIN" --version)"
+            echo "$VERSION"
+            test "$VERSION" = "$EXPECTED"
+          done
+          V1_NODES="$("$V1" bench 6 | tail -n 1 | cut -d ' ' -f 1)"
+          V3_NODES="$("$V3" bench 6 | tail -n 1 | cut -d ' ' -f 1)"
+          echo "x86-64 ${V1_NODES} x86-64-v3 ${V3_NODES}"
+          [[ "$V1_NODES" =~ ^[0-9]+$ ]]
+          test "$V3_NODES" = "$V1_NODES"
+      - name: x86-64 build runs on Pentium 4, Merom, Nehalem and Sandy Bridge with the same bench
+        run: |
+          SDE="$(cygpath -u "$RUNNER_TEMP")/sde/sde.exe"
+          BIN="$(cygpath -w "${PWD}/target-x86-64/x86_64-pc-windows-msvc/release/arkchess.exe")"
+          NATIVE_VERSION="$("$BIN" --version)"
+          NATIVE_NODES="$("$BIN" bench 6 | tail -n 1 | cut -d ' ' -f 1)"
+          test -n "$NATIVE_VERSION"
+          [[ "$NATIVE_NODES" =~ ^[0-9]+$ ]]
+          for chip in p4p mrm nhm snb; do
+            echo "SDE chip ${chip}"
+            EMU_VERSION="$("$SDE" "-${chip}" -- "$BIN" --version)"
+            echo "$EMU_VERSION"
+            test "$EMU_VERSION" = "$NATIVE_VERSION"
+            EMU_NODES="$("$SDE" "-${chip}" -- "$BIN" bench 6 | tail -n 1 | cut -d ' ' -f 1)"
+            echo "native ${NATIVE_NODES} emulated ${EMU_NODES}"
+            test "$EMU_NODES" = "$NATIVE_NODES"
+          done
+      - name: x86-64-v3 build refuses Pentium 4, Merom, Nehalem and Sandy Bridge with a message
+        run: |
+          SDE="$(cygpath -u "$RUNNER_TEMP")/sde/sde.exe"
+          BIN="$(cygpath -w "${PWD}/target-x86-64-v3/x86_64-pc-windows-msvc/release/arkchess.exe")"
+          for chip in p4p mrm nhm snb; do
+            case "$chip" in
+              p4p) FEATURE=SSSE3 ;;
+              mrm) FEATURE=SSE4.1 ;;
+              nhm) FEATURE=AVX ;;
+              snb) FEATURE=AVX2 ;;
+            esac
+            echo "SDE chip ${chip}, expected missing feature ${FEATURE}"
+            RC=0
+            "$SDE" "-${chip}" -- "$BIN" --version > out.txt 2> err.txt || RC=$?
+            echo "exit code ${RC}"
+            cat out.txt err.txt
+            test "$RC" -eq 1
+            grep -qF "ArkChess cannot run on this CPU: the build uses ${FEATURE} instructions, which this CPU lacks" err.txt
+            grep -q '^Use the generic x86-64 build instead' err.txt
+            test "$(wc -l < err.txt)" -eq 2
+            if grep -qiE 'SDE-ERROR|not valid for specified chip|illegal' err.txt; then
+              exit 1
+            fi
             test ! -s out.txt
           done
 

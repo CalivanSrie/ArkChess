@@ -1523,7 +1523,7 @@ impl<'a> Worker<'a> {
                 if self.tid == 0 && self.report_info {
                     let total_nodes = self.flush_nodes();
                     for (i, (score, pv)) in lines.iter().enumerate() {
-                        self.print_info(depth, *score, total_nodes, pv, Some(i + 1));
+                        self.print_info(board, depth, *score, total_nodes, pv, Some(i + 1));
                     }
                     let searched: Vec<Move> = lines
                         .iter()
@@ -1536,7 +1536,7 @@ impl<'a> Worker<'a> {
                         stale.take(multipv.saturating_sub(lines.len())).enumerate()
                     {
                         let slot = lines.len() + i + 1;
-                        self.print_info(prev_depth, *score, total_nodes, pv, Some(slot));
+                        self.print_info(board, prev_depth, *score, total_nodes, pv, Some(slot));
                     }
                 }
                 break;
@@ -1550,10 +1550,10 @@ impl<'a> Worker<'a> {
 
                 if self.report_info {
                     if self.multipv == 1 {
-                        self.print_info(depth, best_score, total_nodes, &best_pv, None);
+                        self.print_info(board, depth, best_score, total_nodes, &best_pv, None);
                     } else {
                         for (i, (score, pv)) in lines.iter().enumerate() {
-                            self.print_info(depth, *score, total_nodes, pv, Some(i + 1));
+                            self.print_info(board, depth, *score, total_nodes, pv, Some(i + 1));
                         }
                     }
                 }
@@ -1660,7 +1660,15 @@ impl<'a> Worker<'a> {
         }
     }
 
-    fn print_info(&self, depth: u32, score: i32, nodes: u64, pv: &[Move], multipv: Option<usize>) {
+    fn print_info(
+        &self,
+        board: &Board,
+        depth: u32,
+        score: i32,
+        nodes: u64,
+        pv: &[Move],
+        multipv: Option<usize>,
+    ) {
         let elapsed = self.timeman.elapsed();
         let time_ms = elapsed.as_millis() as u64;
         let elapsed_us = elapsed.as_micros() as u64;
@@ -1687,7 +1695,7 @@ impl<'a> Worker<'a> {
             if i > 0 {
                 pv_str.push(' ');
             }
-            pv_str.push_str(&mv.to_uci());
+            pv_str.push_str(&board.move_to_uci(mv));
         }
 
         let multipv_str = match multipv {

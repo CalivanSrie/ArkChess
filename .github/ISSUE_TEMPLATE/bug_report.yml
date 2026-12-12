@@ -11,7 +11,7 @@ body:
     attributes:
       label: ArkChess version
       description: Output of `arkchess --version`.
-      placeholder: ArkChess 1.1.0
+      placeholder: ArkChess 1.2.0
     validations:
       required: true
   - type: dropdown

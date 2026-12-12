@@ -154,6 +154,7 @@ jobs:
           grep -q '^uciok' <<<"$OUT"
           grep -q '^readyok' <<<"$OUT"
           grep -q '^option name EvalFile type string default <embedded>' <<<"$OUT"
+          grep -q '^option name UCI_Chess960 type check default false' <<<"$OUT"
       - name: Package (Linux)
         if: matrix.platform == 'linux'
         run: |

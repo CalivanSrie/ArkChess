@@ -34,13 +34,14 @@ const USAGE: &str = "Usage: arkchess [command]
                            --net PATH, <embedded> or <empty> (PeSTO); default: embedded net if built with embed-net, else PeSTO
   perft <depth> [fen]      Count leaf nodes from a position
   divide <depth> [fen]     Perft split by root move
-  suite [max_depth]        Run the standard perft verification suite
+  suite [max_depth]        Run the perft verification suite (standard, then Chess960; Chess960 to depth 5 unless max_depth is given)
   help | -h | --help       Show this message
   -V | --version           Print the engine name and version";
 
 const DEFAULT_BENCH_DEPTH: u32 = 12;
 const MAX_BENCH_DEPTH: u32 = MAX_SEARCH_DEPTH;
 const MAX_PERFT_DEPTH: u32 = 64;
+const DEFAULT_960_SUITE_DEPTH: u32 = 5;
 const SEARCH_STACK_SIZE: usize = 8 * 1024 * 1024;
 
 const BENCH_FENS: [&str; 8] = [
@@ -138,7 +139,7 @@ fn parse_perft_args(args: &[String], command: &str) -> (Board, u32) {
     } else {
         STARTPOS_FEN.to_string()
     };
-    let board = Board::from_fen(&fen).unwrap_or_else(|e| {
+    let board = Board::from_fen_any(&fen).unwrap_or_else(|e| {
         output::stderr_line(format_args!("Invalid FEN: {}", e));
         process::exit(1);
     });
@@ -266,7 +267,10 @@ fn run_suite_cmd(args: &[String]) {
         output::stderr_line(format_args!("Invalid depth for suite: 0 (must be >= 1)"));
         process::exit(1);
     }
-    if !run_suite(max_depth, &mut io::stdout().lock()) {
+    let mut out = io::stdout().lock();
+    let standard_ok = run_suite(max_depth, &mut out);
+    let chess960_ok = run_suite_960(max_depth, &mut out);
+    if !standard_ok || !chess960_ok {
         process::exit(1);
     }
 }
@@ -299,6 +303,52 @@ fn run_suite<W: Write>(max_depth: Option<u32>, out: &mut W) -> bool {
             };
             if printing && write_line_flush(out, format_args!("{}", line)).is_err() {
                 printing = false;
+            }
+        }
+    }
+
+    all_ok
+}
+
+fn run_suite_960<W: Write>(max_depth: Option<u32>, out: &mut W) -> bool {
+    let mut all_ok = true;
+    let mut printing = true;
+    let sets = [
+        ("960 tricky", perft::CHESS960_TRICKY_EPD),
+        ("960", perft::CHESS960_EPD),
+    ];
+    for (set_name, epd) in sets {
+        for (idx, line) in epd.lines().filter(|l| !l.trim().is_empty()).enumerate() {
+            let Some((fen, counts)) = perft::parse_epd_line(line) else {
+                output::stderr_line(format_args!("Invalid EPD in suite ({} {})", set_name, idx));
+                process::exit(1);
+            };
+            let board = Board::from_fen_mode(fen, true).unwrap_or_else(|e| {
+                output::stderr_line(format_args!(
+                    "Invalid FEN in suite ({} {}): {}",
+                    set_name, idx, e
+                ));
+                process::exit(1);
+            });
+            let limit = max_depth.unwrap_or(DEFAULT_960_SUITE_DEPTH);
+            for (i, &expected) in counts.iter().enumerate() {
+                let depth = (i + 1) as u32;
+                if depth > limit {
+                    break;
+                }
+                let got = perft::perft(&board, depth);
+                let line = if got == expected {
+                    format!("PASS {} {} depth {}: {}", set_name, idx, depth, got)
+                } else {
+                    all_ok = false;
+                    format!(
+                        "FAIL {} {} depth {}: got {}, expected {}",
+                        set_name, idx, depth, got, expected
+                    )
+                };
+                if printing && write_line_flush(out, format_args!("{}", line)).is_err() {
+                    printing = false;
+                }
             }
         }
     }

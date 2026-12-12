@@ -43,6 +43,31 @@ pub const STANDARD_POSITIONS: &[PerftPosition] = &[
     },
 ];
 
+pub const CHESS960_TRICKY_EPD: &str = include_str!("../tests/perft/chess960_tricky.epd");
+pub const CHESS960_EPD: &str = include_str!("../tests/perft/chess960.epd");
+
+pub fn parse_epd_line(line: &str) -> Option<(&str, Vec<u64>)> {
+    let mut parts = line.split(';');
+    let fen = parts.next()?.trim();
+    if fen.is_empty() {
+        return None;
+    }
+    let mut counts = Vec::new();
+    for part in parts {
+        let mut fields = part.split_whitespace();
+        let tag = fields.next()?;
+        let depth: usize = tag.strip_prefix('D')?.parse().ok()?;
+        if depth != counts.len() + 1 {
+            return None;
+        }
+        counts.push(fields.next()?.parse().ok()?);
+    }
+    if counts.is_empty() {
+        return None;
+    }
+    Some((fen, counts))
+}
+
 pub fn perft(board: &Board, depth: u32) -> u64 {
     if depth == 0 {
         return 1;
@@ -72,7 +97,7 @@ pub fn divide<W: Write>(board: &Board, depth: u32, out: &mut W) -> io::Result<u6
             let next = board.make(mv);
             perft(&next, depth - 1)
         };
-        write_line_flush(out, format_args!("{}: {}", mv.to_uci(), count))?;
+        write_line_flush(out, format_args!("{}: {}", board.move_to_uci(mv), count))?;
         total += count;
     }
     Ok(total)
@@ -104,6 +129,16 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn epd_line_needs_at_least_one_depth() {
+        assert_eq!(parse_epd_line("4k3/8/8/8/8/8/8/4K3 w - - 0 1"), None);
+        assert_eq!(parse_epd_line("4k3/8/8/8/8/8/8/4K3 w - - 0 1 ;"), None);
+        assert_eq!(
+            parse_epd_line("4k3/8/8/8/8/8/8/4K3 w - - 0 1 ;D1 5 ;D2 25"),
+            Some(("4k3/8/8/8/8/8/8/4K3 w - - 0 1", vec![5, 25]))
+        );
     }
 
     #[test]
