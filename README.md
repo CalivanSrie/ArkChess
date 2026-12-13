@@ -206,4 +206,9 @@ The binaries include [shakmaty](https://github.com/niklasf/shakmaty) and [shakma
 > ArkChess is an independent project and is not affiliated with Lichess. External pull requests are not accepted; see [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: see [SECURITY.md](SECURITY.md).
 
 ---
-ArkChess · Powered by ArkadianHaus
+
+<div align="center">
+
+**ArkChess · Powered by ArkadianHaus**
+
+</div>
