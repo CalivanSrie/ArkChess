@@ -1,6 +1,6 @@
 [package]
 name = "arkchess"
-version = "1.2.0"
+version = "1.2.1"
 edition = "2021"
 authors = ["Natthaphak Phongsakhot (ArkadianHaus)"]
 description = "ArkChess: a UCI chess engine with an NNUE evaluation"
