@@ -1,3 +1,5 @@
+// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// SPDX-License-Identifier: GPL-3.0-or-later
 mod bitboard;
 mod board;
 #[cfg(target_arch = "x86_64")]

@@ -605,7 +605,7 @@ impl UciState {
 
 fn print_uci_id() {
     out!("id name ArkChess {}", env!("CARGO_PKG_VERSION"));
-    out!("id author CalivanSrie");
+    out!("id author Natthaphak Phongsakhot (ArkadianHaus)");
     out!(
         "option name Hash type spin default {} min {} max {}",
         DEFAULT_HASH_MB,

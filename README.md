@@ -196,7 +196,7 @@ Set `SyzygyPath` to the folder (or folders) holding the `.rtbw` and `.rtbz` file
 
 ## 📜 License
 
-Copyright (C) 2026 CalivanSrie
+Copyright (C) 2026 Natthaphak Phongsakhot (ArkadianHaus)
 
 [GPL-3.0-or-later](LICENSE). The embedded network `nets/net-001.bin` is distributed under the same license.
 
@@ -204,3 +204,6 @@ The binaries include [shakmaty](https://github.com/niklasf/shakmaty) and [shakma
 
 > [!NOTE]
 > ArkChess is an independent project and is not affiliated with Lichess. External pull requests are not accepted; see [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: see [SECURITY.md](SECURITY.md).
+
+---
+ArkChess · Powered by ArkadianHaus

@@ -56,4 +56,10 @@ fn uci_id_name_matches_version_flag() {
         "stdout: {}",
         stdout
     );
+    let author = "id author Natthaphak Phongsakhot (ArkadianHaus)";
+    assert!(
+        stdout.lines().any(|l| l.trim_end() == author),
+        "stdout: {}",
+        stdout
+    );
 }

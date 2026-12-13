@@ -2,7 +2,7 @@
 name = "arkchess"
 version = "1.2.0"
 edition = "2021"
-authors = ["CalivanSrie"]
+authors = ["Natthaphak Phongsakhot (ArkadianHaus)"]
 description = "ArkChess: a UCI chess engine with an NNUE evaluation"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/CalivanSrie/ArkChess"
