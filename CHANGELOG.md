@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Copyright holder and author changed to Natthaphak Phongsakhot (ArkadianHaus): UCI `id author`, `authors` in `Cargo.toml` and the License section of the README.
+- `main.rs` starts with a copyright line and an SPDX license identifier (`GPL-3.0-or-later`).
+
 ## [1.2.0] - 2026-12-12
 
 ### Added
