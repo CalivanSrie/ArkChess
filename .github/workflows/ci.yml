@@ -100,6 +100,8 @@ jobs:
           BENCH="$("$BIN" bench 8 | tail -n 1)"
           echo "$BENCH"
           test "$(cut -d ' ' -f 1 <<<"$BENCH")" = 50360
+      - name: Third-party notices cover every library in the binary
+        run: bash ../.github/scripts/check-third-party.sh "target/release/arkchess${EXT}"
 
   old-cpu:
     name: Old CPU (QEMU baseline x86-64, Nehalem, Sandy Bridge)

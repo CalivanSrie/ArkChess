@@ -141,6 +141,8 @@ jobs:
               exit 1
             fi
           fi
+      - name: Third-party notices cover every library in the binary
+        run: bash ../.github/scripts/check-third-party.sh "../stage/${NAME}/arkchess${EXT}"
       - name: Smoke test built binary
         run: |
           BIN="../stage/${NAME}/arkchess${EXT}"
