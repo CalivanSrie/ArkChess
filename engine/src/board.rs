@@ -591,6 +591,10 @@ impl Board {
 
     #[inline]
     pub fn is_attacked(&self, sq: usize, by_color: usize) -> bool {
+        self.is_attacked_with(sq, by_color, self.colors[WHITE] | self.colors[BLACK])
+    }
+
+    pub fn is_attacked_with(&self, sq: usize, by_color: usize, occ: u64) -> bool {
         let them = self.colors[by_color];
         if (pawn_attacks(by_color ^ 1, sq) & self.pieces[PAWN] & them) != 0 {
             return true;
@@ -601,7 +605,6 @@ impl Board {
         if (king_attacks(sq) & self.pieces[KING] & them) != 0 {
             return true;
         }
-        let occ = self.colors[WHITE] | self.colors[BLACK];
         let diag = (self.pieces[BISHOP] | self.pieces[QUEEN]) & them;
         if (bishop_attacks(sq, occ) & diag) != 0 {
             return true;

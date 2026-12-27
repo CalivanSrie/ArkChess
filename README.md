@@ -15,7 +15,7 @@
 
 **[♞ Challenge ArkChessBot on Lichess](https://lichess.org/@/ArkChessBot)**
 
-[Download](#download) · [Build](#build) · [UCI options](#uci) · [Syzygy](#syzygy-tablebases) · [License](#-license)
+[Features](#-features) · [Download](#-download) · [Build](#-build) · [UCI options](#-uci) · [Syzygy](#-syzygy-tablebases) · [Credits](#-credits) · [License](#-license)
 
 </div>
 
@@ -36,18 +36,19 @@
 - **[Transposition table](https://www.chessprogramming.org/Transposition_Table)** with buckets and age-based replacement
 - **[Lazy SMP](https://www.chessprogramming.org/Lazy_SMP)** for up to 256 threads
 - Move ordering: **[MVV-LVA](https://www.chessprogramming.org/MVV-LVA)**, **[static exchange evaluation](https://www.chessprogramming.org/Static_Exchange_Evaluation)**, **[killer moves](https://www.chessprogramming.org/Killer_Heuristic)**, **[countermoves](https://www.chessprogramming.org/Countermove_Heuristic)**, butterfly, continuation and capture **[histories](https://www.chessprogramming.org/History_Heuristic)**
-- Pruning and reductions: **[null move pruning](https://www.chessprogramming.org/Null_Move_Pruning)**, **[reverse futility pruning](https://www.chessprogramming.org/Reverse_Futility_Pruning)**, **[razoring](https://www.chessprogramming.org/Razoring)**, **[futility pruning](https://www.chessprogramming.org/Futility_Pruning)**, **[late move pruning](https://www.chessprogramming.org/Futility_Pruning#MoveCountBasedPruning)**, **[late move reductions](https://www.chessprogramming.org/Late_Move_Reductions)**, **[internal iterative reductions](https://www.chessprogramming.org/Internal_Iterative_Reductions)**, **[mate distance pruning](https://www.chessprogramming.org/Mate_Distance_Pruning)**
+- Pruning and reductions: **[null move pruning](https://www.chessprogramming.org/Null_Move_Pruning)**, **[reverse futility pruning](https://www.chessprogramming.org/Reverse_Futility_Pruning)**, **[razoring](https://www.chessprogramming.org/Razoring)**, **[futility pruning](https://www.chessprogramming.org/Futility_Pruning)**, **[late move pruning](https://www.chessprogramming.org/Futility_Pruning#MoveCountBasedPruning)**, **[late move reductions](https://www.chessprogramming.org/Late_Move_Reductions)**, **[internal iterative reductions](https://www.chessprogramming.org/Internal_Iterative_Reductions)**, **[ProbCut](https://www.chessprogramming.org/ProbCut)**, history pruning, **[mate distance pruning](https://www.chessprogramming.org/Mate_Distance_Pruning)**
 - Extensions: **[check extensions](https://www.chessprogramming.org/Check_Extensions)** and **[singular extensions](https://www.chessprogramming.org/Singular_Extensions)** with **[multi-cut](https://www.chessprogramming.org/Multi-Cut)** and negative extensions
-- **[Correction history](https://www.chessprogramming.org/Static_Evaluation_Correction_History)** for the static evaluation, based on the pawn structure
+- **[Correction history](https://www.chessprogramming.org/Static_Evaluation_Correction_History)** for the static evaluation, based on the pawn structure and on each side's other pieces
 - **[Time management](https://www.chessprogramming.org/Time_Management)** for sudden death, increment and moves-to-go controls
 - MultiPV and pondering
 
 ### ⚡ Evaluation
 
-- **[NNUE](https://www.chessprogramming.org/NNUE)** `(768 -> 512) x 2 -> 1` with SCReLU activation, incremental accumulator updates and an AVX2 path
+- **[NNUE](https://www.chessprogramming.org/NNUE)** `(768x4 -> 1024) x 2 -> 1x8` with SCReLU activation: 4 king buckets with horizontal mirroring and 8 output buckets chosen by the number of pieces
+- Incremental accumulator updates with a refresh cache, and code for AVX2, SSE2 and NEON that gives the same evaluation on every CPU
 - The network is embedded in the binary; another network can be loaded with the `EvalFile` option
 - **[PeSTO](https://www.chessprogramming.org/PeSTO%27s_Evaluation_Function)** **[tapered evaluation](https://www.chessprogramming.org/Tapered_Eval)** when no network is loaded
-- The network was trained with [bullet](https://github.com/jw1912/bullet) on self-play games and on positions with Stockfish evaluations from the [Lichess evaluation database](https://database.lichess.org/#evals)
+- The network was trained with [bullet](https://github.com/jw1912/bullet) on self-play positions scored by a [Leela Chess Zero](https://lczero.org/) network and on positions with Stockfish evaluations from the [Lichess evaluation database](https://database.lichess.org/#evals)
 
 ### 📚 Tablebases
 
@@ -55,9 +56,9 @@
 
 ## 🚀 Usage
 
-### Download
+### 📦 Download
 
-[Releases](https://github.com/CalivanSrie/ArkChess/releases) contain archives for Windows (`.zip`), Linux and macOS (`.tar.gz`) with the network already embedded. Each archive holds the `arkchess` binary (`arkchess.exe` on Windows), `LICENSE`, `THIRD_PARTY_LICENSES.md` and `README.md`. Archive names include the release tag, for example `arkchess-v1.2.1-linux-x86-64-v3.tar.gz` for version 1.2.1. `SHA256SUMS.txt` lists the SHA-256 of each archive.
+[Releases](https://github.com/CalivanSrie/ArkChess/releases) contain archives for Windows (`.zip`), Linux and macOS (`.tar.gz`) with the network already embedded. Each archive holds the `arkchess` binary (`arkchess.exe` on Windows), `LICENSE`, `THIRD_PARTY_LICENSES.md` and `README.md`. Archive names include the release tag, for example `arkchess-v1.3.0-linux-x86-64-v3.tar.gz` for version 1.3.0. `SHA256SUMS.txt` lists the SHA-256 of each archive.
 
 The binaries are self-contained: the Linux builds are static executables that run on any Linux distribution, including Alpine and older releases, the Windows builds include the C runtime, so no Visual C++ Redistributable is needed, and the macOS builds only use libraries that come with macOS.
 
@@ -77,9 +78,9 @@ Pick the build for your system:
 Linux and macOS:
 
 ```bash
-grep ' arkchess-v1.2.1-linux-x86-64-v3.tar.gz$' SHA256SUMS.txt | sha256sum -c -
-tar -xzf arkchess-v1.2.1-linux-x86-64-v3.tar.gz
-./arkchess-v1.2.1-linux-x86-64-v3/arkchess --version
+grep ' arkchess-v1.3.0-linux-x86-64-v3.tar.gz$' SHA256SUMS.txt | sha256sum -c -
+tar -xzf arkchess-v1.3.0-linux-x86-64-v3.tar.gz
+./arkchess-v1.3.0-linux-x86-64-v3/arkchess --version
 ```
 
 On macOS use `shasum -a 256 -c -` instead of `sha256sum -c -`.
@@ -87,21 +88,21 @@ On macOS use `shasum -a 256 -c -` instead of `sha256sum -c -`.
 Windows (PowerShell):
 
 ```powershell
-(Get-FileHash .\arkchess-v1.2.1-windows-x86-64-v3.zip -Algorithm SHA256).Hash.ToLower()
-Expand-Archive .\arkchess-v1.2.1-windows-x86-64-v3.zip -DestinationPath .
-.\arkchess-v1.2.1-windows-x86-64-v3\arkchess.exe --version
+(Get-FileHash .\arkchess-v1.3.0-windows-x86-64-v3.zip -Algorithm SHA256).Hash.ToLower()
+Expand-Archive .\arkchess-v1.3.0-windows-x86-64-v3.zip -DestinationPath .
+.\arkchess-v1.3.0-windows-x86-64-v3\arkchess.exe --version
 ```
 
 > [!IMPORTANT]
 > On Windows, compare the printed hash with the line for the same file in `SHA256SUMS.txt` before extracting.
 
 > [!WARNING]
-> The macOS binaries are not notarized by Apple, so macOS blocks them the first time. After checking the SHA-256, remove the quarantine flag before running: `xattr -d com.apple.quarantine arkchess-v1.2.1-macos-arm64/arkchess`. Alternatively, try to open it once, then choose **Open Anyway** in **System Settings → Privacy & Security**.
+> The macOS binaries are not notarized by Apple, so macOS blocks them the first time. After checking the SHA-256, remove the quarantine flag before running: `xattr -d com.apple.quarantine arkchess-v1.3.0-macos-arm64/arkchess`. Alternatively, try to open it once, then choose **Open Anyway** in **System Settings → Privacy & Security**.
 
 > [!NOTE]
-> Archives from version 1.0.1 onwards also carry a build provenance attestation from GitHub Actions. With the [GitHub CLI](https://cli.github.com/) you can check that an archive was built by this repository's release workflow: `gh attestation verify arkchess-v1.2.1-linux-x86-64-v3.tar.gz --repo CalivanSrie/ArkChess`.
+> Archives from version 1.0.1 onwards also carry a build provenance attestation from GitHub Actions. With the [GitHub CLI](https://cli.github.com/) you can check that an archive was built by this repository's release workflow: `gh attestation verify arkchess-v1.3.0-linux-x86-64-v3.tar.gz --repo CalivanSrie/ArkChess`.
 
-### Build
+### 🔨 Build
 
 Requires Rust; the version is pinned in `engine/rust-toolchain.toml` and installed automatically by `rustup`.
 
@@ -129,9 +130,12 @@ The binary is `engine/target/release/arkchess` (`arkchess.exe` on Windows) and r
 > finally { Remove-Item Env:RUSTFLAGS }
 > ```
 
-The network `nets/net-001.bin` is embedded by default. To build without it, use `cargo build --release --no-default-features`; the engine then uses PeSTO unless `EvalFile` points to a network file.
+The network `nets/net-002.bin` is embedded by default. To build without it, use `cargo build --release --no-default-features`; the engine then uses PeSTO unless `EvalFile` points to a network file.
 
-### UCI
+> [!NOTE]
+> Version 1.3.0 uses a new network architecture. Networks made for earlier versions, including `net-001.bin`, cannot be loaded.
+
+### 🔧 UCI
 
 Run `arkchess` with no arguments to start the UCI protocol.
 
@@ -152,7 +156,7 @@ Run `arkchess` with no arguments to start the UCI protocol.
 
 Commands: `uci`, `isready`, `ucinewgame`, `setoption`, `position (startpos | fen <fen>) [moves ...]`, `go` (`depth`, `nodes`, `mate`, `movetime`, `wtime`, `btime`, `winc`, `binc`, `movestogo`, `infinite`, `ponder`), `ponderhit`, `stop`, `quit`. Extras: `d` prints the board, `eval` prints the static evaluation.
 
-### Command line
+### 💻 Command line
 
 ```
 arkchess [uci]                     Start the UCI protocol
@@ -164,15 +168,15 @@ arkchess help                      Print the list of commands
 arkchess --version                 Print the engine name and version
 ```
 
-### Chess GUIs
+### 🧩 Chess GUIs
 
 ArkChess works with any UCI GUI, for example [Cute Chess](https://cutechess.com/), [Arena](http://www.playwitharena.de/) and [En Croissant](https://encroissant.org/). Add the `arkchess` binary as a new UCI engine; no extra files are needed.
 
-### Lichess bots
+### 🌐 Lichess bots
 
 To run ArkChess as a Lichess bot, use the official [lichess-bot](https://github.com/lichess-bot-devs/lichess-bot) bridge and set the engine path to the `arkchess` binary with protocol `uci`.
 
-### Syzygy tablebases
+### 📂 Syzygy tablebases
 
 Set `SyzygyPath` to the folder (or folders) holding the `.rtbw` and `.rtbz` files. Table files are opened on first use and kept open, one file descriptor per file. The 5-piece set has about 290 files, the 6-piece set about 1,000 and the 7-piece set more than 37,000.
 
@@ -184,26 +188,42 @@ Set `SyzygyPath` to the folder (or folders) holding the `.rtbw` and `.rtbz` file
 > ulimit -n 65536   # 7-piece tables
 > ```
 
-## 🙏 Resources
+## 🙏 Credits
 
-- [Chess Programming Wiki](https://www.chessprogramming.org/)
-- [bullet](https://github.com/jw1912/bullet) by jw1912, used to train the network on self-play games plus positions and Stockfish evaluations from the [Lichess evaluation database](https://database.lichess.org/#evals) (`lichess_db_eval`, CC0), which make up about 64% of the training positions
-- [PeSTO's evaluation function](https://www.chessprogramming.org/PeSTO%27s_Evaluation_Function) by Ronald Friederich, used when no network is loaded
-- [Chess960 Perft Results](https://www.chessprogramming.org/Chess960_Perft_Results) on the Chess Programming Wiki, the source of the 960 positions in the built-in Chess960 perft suite; the extra hard castling positions come from the perft tests of [Stockfish](https://github.com/official-stockfish/Stockfish), [python-chess](https://github.com/niklasf/python-chess) and [shakmaty](https://github.com/niklasf/shakmaty), and every node count was checked against shakmaty
-- [Syzygy tablebases](https://github.com/syzygy1/tb) by Ronald de Man
+ArkChess builds on the work of many people. Thank you to all of them.
+
+### 🧩 Engine
+
+- [Stockfish](https://github.com/official-stockfish/Stockfish) by the Stockfish developers (GPL-3.0-or-later): the ranking and scoring of root moves with Syzygy tablebases is adapted from its `root_probe` functions, and several search details follow its behaviour
 - [shakmaty](https://github.com/niklasf/shakmaty) and [shakmaty-syzygy](https://github.com/niklasf/shakmaty-syzygy) by Niklas Fiekas (GPL-3.0-or-later), used for tablebase probing
-- [Lichess](https://lichess.org/), for the open database and the bot platform
+- [Syzygy tablebases](https://github.com/syzygy1/tb) by Ronald de Man
+- [PeSTO's evaluation function](https://www.chessprogramming.org/PeSTO%27s_Evaluation_Function) by Ronald Friederich, used when no network is loaded
+- [Chess Programming Wiki](https://www.chessprogramming.org/), the reference for most of the techniques listed under [Features](#-features)
+
+### 🧠 Network training
+
+- [bullet](https://github.com/jw1912/bullet) by Jamie Whiting (jw1912, MIT), used to train the network
+- [Lichess evaluation database](https://database.lichess.org/#evals) (`lichess_db_eval`, CC0): positions with Stockfish evaluations, about 52% of the training positions. The rest come from ArkChess self-play games
+- [Leela Chess Zero](https://lczero.org/): the self-play positions were scored with the network `T1-512x15x8h-distilled-swa-3395000`, contributed to that project by masterkni6. ArkChess does not include that network or any Leela Chess Zero games. When asked about this use, a project member [replied](https://github.com/LeelaChessZero/lc0/discussions/2430#discussioncomment-20796240) that Leela Chess Zero networks are considered GPLv3 and that attribution is welcome
+- [lczerolens](https://github.com/Xmaster6y/lczerolens), for the [ONNX version](https://huggingface.co/lczerolens/t1-smolgen-512x15x8h-distilled-swa-3395000) of that network, and [ONNX Runtime](https://github.com/microsoft/onnxruntime) by Microsoft, which ran it
+
+### 🧪 Testing
+
+- [Perft Results](https://www.chessprogramming.org/Perft_Results) and [Chess960 Perft Results](https://www.chessprogramming.org/Chess960_Perft_Results) on the Chess Programming Wiki ([CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)), the source of the standard positions and the 960 Chess960 positions in the built-in perft suite
+- The perft tests of [Stockfish](https://github.com/official-stockfish/Stockfish), [python-chess](https://github.com/niklasf/python-chess) and [shakmaty](https://github.com/niklasf/shakmaty), the source of the extra hard castling positions. Every Chess960 node count was checked against shakmaty
+- [fastchess](https://github.com/Disservin/fastchess) by Disservin, used to play test matches between versions, with the UHO openings by [Stefan Pohl](https://www.sp-cc.de/) from the [Stockfish books](https://github.com/official-stockfish/books) collection
+- [Lichess](https://lichess.org/), for the bot platform
 
 ## 📜 License
 
 Copyright (C) 2026 Natthaphak Phongsakhot (ArkadianHaus)
 
-[GPL-3.0-or-later](LICENSE). The embedded network `nets/net-001.bin` is distributed under the same license.
+[GPL-3.0-or-later](LICENSE). The embedded network `nets/net-002.bin` is distributed under the same license.
 
-The binaries include [shakmaty](https://github.com/niklasf/shakmaty) and [shakmaty-syzygy](https://github.com/niklasf/shakmaty-syzygy) (GPL-3.0-or-later) and other Rust crates used under the MIT license; their notices and license texts are in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+The binaries include [shakmaty](https://github.com/niklasf/shakmaty) and [shakmaty-syzygy](https://github.com/niklasf/shakmaty-syzygy) (GPL-3.0-or-later), code adapted from [Stockfish](https://github.com/official-stockfish/Stockfish) (GPL-3.0-or-later), other Rust crates and the Rust standard library used under the MIT license, and, in the static Linux builds, musl and LLVM libunwind. Their notices and license texts are in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
 > [!NOTE]
-> ArkChess is an independent project and is not affiliated with Lichess. External pull requests are not accepted; see [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: see [SECURITY.md](SECURITY.md).
+> ArkChess is an independent project and is not affiliated with Lichess, Stockfish or Leela Chess Zero. External pull requests are not accepted at the moment; bug reports are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: see [SECURITY.md](SECURITY.md).
 
 ---
 

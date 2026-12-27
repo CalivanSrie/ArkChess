@@ -4,23 +4,43 @@ use std::path::{Path, PathBuf};
 
 use crate::bitboard::{pop_lsb, BLACK, KING, PAWN, ROOK, WHITE};
 use crate::board::{castle_index, Board};
+use crate::kernels::{Kernel, Native};
+use crate::layers::{Layers, TAIL_BYTES};
 use crate::movegen::{
     Move, FLAG_CAPTURE, FLAG_DOUBLE_PUSH, FLAG_EP, FLAG_KING_CASTLE, FLAG_PROMO_B,
     FLAG_PROMO_CAP_B, FLAG_PROMO_CAP_N, FLAG_PROMO_CAP_Q, FLAG_PROMO_CAP_R, FLAG_PROMO_N,
     FLAG_PROMO_Q, FLAG_PROMO_R, FLAG_QUEEN_CASTLE, FLAG_QUIET,
 };
 
-pub const INPUT_SIZE: usize = 768;
-pub const HIDDEN: usize = 512;
+const PIECE_INPUTS: usize = 768;
+#[rustfmt::skip]
+const KING_BUCKET_LAYOUT: [usize; 32] = [
+    0, 0, 1, 1,
+    2, 2, 2, 2,
+    3, 3, 3, 3,
+    3, 3, 3, 3,
+    3, 3, 3, 3,
+    3, 3, 3, 3,
+    3, 3, 3, 3,
+    3, 3, 3, 3,
+];
+pub const KING_BUCKETS: usize = 4;
+pub const OUTPUT_BUCKETS: usize = 8;
+pub const INPUT_SIZE: usize = PIECE_INPUTS * KING_BUCKETS;
+pub const HIDDEN: usize = 1024;
 pub const QA: i32 = 255;
 pub const QB: i32 = 64;
 pub const SCALE: i32 = 400;
 pub const MAX_NNUE_EVAL: i32 = 30_000;
 const _: () = assert!(MAX_NNUE_EVAL < crate::tt::MATE_THRESHOLD);
 
-const RAW_I16_COUNT: usize = INPUT_SIZE * HIDDEN + HIDDEN + 2 * HIDDEN + 1;
+const RAW_I16_COUNT: usize =
+    INPUT_SIZE * HIDDEN + HIDDEN + OUTPUT_BUCKETS * 2 * HIDDEN + OUTPUT_BUCKETS;
 pub(crate) const RAW_BYTES: usize = RAW_I16_COUNT * 2;
 const PADDED_BYTES: usize = (RAW_BYTES + 63) & !63;
+const FEATURE_BYTES: usize = (INPUT_SIZE * HIDDEN + HIDDEN) * 2;
+const LAYERED_RAW_BYTES: usize = FEATURE_BYTES + TAIL_BYTES;
+const LAYERED_PADDED_BYTES: usize = (LAYERED_RAW_BYTES + 63) & !63;
 const BULLET_PADDING: &[u8] = b"bullet";
 const FAST_WEIGHT_MAX: i16 = (i16::MAX as i32 / QA) as i16;
 
@@ -30,12 +50,12 @@ pub const HAS_EMBEDDED_NET: bool = cfg!(feature = "embed-net");
 
 #[cfg(feature = "embed-net")]
 const EMBEDDED_NET: &[u8] =
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../nets/net-001.bin"));
+    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../nets/net-002.bin"));
 
 #[cfg(feature = "embed-net")]
 const _: () = assert!(
     EMBEDDED_NET.len() == RAW_BYTES || EMBEDDED_NET.len() == PADDED_BYTES,
-    "embedded NNUE nets/net-001.bin has the wrong size for this architecture"
+    "embedded NNUE nets/net-002.bin has the wrong size for this architecture"
 );
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,10 +131,59 @@ const _: () = assert!(std::mem::size_of::<FeatureRow>() == HIDDEN * 2);
 #[repr(C, align(64))]
 pub struct NnueNetwork {
     l0b: [i16; HIDDEN],
-    l1w: [[i16; HIDDEN]; 2],
+    l1w: OutputWeights,
     l0w: Vec<FeatureRow>,
-    l1b: i16,
+    l1b: [i16; OUTPUT_BUCKETS],
     fast_ok: bool,
+    layers: Option<Layers>,
+}
+
+type OutputWeights = [[[i16; HIDDEN]; 2]; OUTPUT_BUCKETS];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct KingView {
+    base: usize,
+    flip: usize,
+}
+
+impl KingView {
+    #[inline(always)]
+    const fn new(perspective: usize, king_sq: usize) -> Self {
+        let sq = if perspective == WHITE {
+            king_sq
+        } else {
+            king_sq ^ 56
+        };
+        let file = sq & 7;
+        let flip = if file > 3 { 7 } else { 0 };
+        Self {
+            base: PIECE_INPUTS * KING_BUCKET_LAYOUT[(sq >> 3) * 4 + ((file ^ flip) & 3)],
+            flip,
+        }
+    }
+
+    #[inline(always)]
+    fn of(board: &Board, perspective: usize) -> Self {
+        Self::new(perspective, king_square(board, perspective))
+    }
+
+    #[inline(always)]
+    const fn feature(self, perspective: usize, (color, kind, sq): Piece) -> usize {
+        self.base + (feature_index(perspective, color, kind, sq) ^ self.flip)
+    }
+}
+
+type Piece = (usize, usize, usize);
+
+#[inline(always)]
+fn king_square(board: &Board, color: usize) -> usize {
+    (board.pieces[KING] & board.colors[color]).trailing_zeros() as usize & 63
+}
+
+#[inline(always)]
+pub fn output_bucket(board: &Board) -> usize {
+    let count = (board.colors[WHITE] | board.colors[BLACK]).count_ones() as usize;
+    (count.saturating_sub(2) / 32usize.div_ceil(OUTPUT_BUCKETS)).min(OUTPUT_BUCKETS - 1)
 }
 
 #[inline(always)]
@@ -165,11 +234,243 @@ fn sub_sub_add_add(
     }
 }
 
+#[inline(always)]
+fn sub_add_in_place(dst: &mut [i16; HIDDEN], sub: &[i16; HIDDEN], add: &[i16; HIDDEN]) {
+    for i in 0..HIDDEN {
+        dst[i] = dst[i].wrapping_sub(sub[i]).wrapping_add(add[i]);
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Delta {
+    subs: [Piece; 2],
+    adds: [Piece; 2],
+    sub_len: u8,
+    add_len: u8,
+    refresh: [bool; 2],
+}
+
+impl Delta {
+    const NONE: Self = Self {
+        subs: [(0, 0, 0); 2],
+        adds: [(0, 0, 0); 2],
+        sub_len: 0,
+        add_len: 0,
+        refresh: [false; 2],
+    };
+
+    #[inline]
+    fn for_move(prev_board: &Board, mv: Move) -> Self {
+        let us = prev_board.side;
+        let them = us ^ 1;
+        let from = mv.from();
+        let to = mv.to();
+        let flag = mv.flag();
+        let moving_kind = (prev_board.mailbox[from] as usize) % 6;
+
+        let mut delta = Self::NONE;
+        delta.subs[0] = (us, moving_kind, from);
+        delta.adds[0] = (us, moving_kind, to);
+        delta.sub_len = 1;
+        delta.add_len = 1;
+        match flag {
+            FLAG_QUIET | FLAG_DOUBLE_PUSH | FLAG_CAPTURE => {}
+            FLAG_EP => {
+                let cap_sq = if us == WHITE { to - 8 } else { to + 8 };
+                delta.subs[1] = (them, PAWN, cap_sq);
+                delta.sub_len = 2;
+            }
+            FLAG_KING_CASTLE | FLAG_QUEEN_CASTLE => {
+                let queen_side = flag == FLAG_QUEEN_CASTLE;
+                let r_from = prev_board.castle_rooks[castle_index(us, queen_side)] as usize;
+                let r_to = (from & 56) + if queen_side { 3 } else { 5 };
+                delta.subs[1] = (us, ROOK, r_from);
+                delta.adds[1] = (us, ROOK, r_to);
+                delta.sub_len = 2;
+                delta.add_len = 2;
+            }
+            FLAG_PROMO_N | FLAG_PROMO_B | FLAG_PROMO_R | FLAG_PROMO_Q | FLAG_PROMO_CAP_N
+            | FLAG_PROMO_CAP_B | FLAG_PROMO_CAP_R | FLAG_PROMO_CAP_Q => {
+                delta.adds[0].1 = mv.promo_piece();
+            }
+            _ => {
+                delta.refresh = [true; 2];
+                return delta;
+            }
+        }
+        if matches!(
+            flag,
+            FLAG_CAPTURE
+                | FLAG_PROMO_CAP_N
+                | FLAG_PROMO_CAP_B
+                | FLAG_PROMO_CAP_R
+                | FLAG_PROMO_CAP_Q
+        ) {
+            delta.subs[1] = (them, (prev_board.mailbox[to] as usize) % 6, to);
+            delta.sub_len = 2;
+        }
+        if moving_kind == KING {
+            delta.refresh[us] = KingView::new(us, from) != KingView::new(us, to);
+        }
+        delta
+    }
+}
+
+struct StackEntry {
+    acc: Accumulator,
+    delta: Delta,
+    ready: [bool; 2],
+}
+
+struct RefreshSlot {
+    side: FeatureRow,
+    pieces: [[u64; 6]; 2],
+}
+
+pub struct AccumulatorStack {
+    entries: Vec<StackEntry>,
+    slots: Vec<RefreshSlot>,
+}
+
+impl AccumulatorStack {
+    pub fn new(len: usize) -> Self {
+        Self {
+            entries: (0..len)
+                .map(|_| StackEntry {
+                    acc: Accumulator::zeroed(),
+                    delta: Delta::NONE,
+                    ready: [false; 2],
+                })
+                .collect(),
+            slots: (0..4 * KING_BUCKETS)
+                .map(|_| RefreshSlot {
+                    side: FeatureRow([0; HIDDEN]),
+                    pieces: [[0; 6]; 2],
+                })
+                .collect(),
+        }
+    }
+
+    pub fn reset(&mut self, net: &NnueNetwork, board: &Board) {
+        for slot in &mut self.slots {
+            slot.side.0 = net.l0b;
+            slot.pieces = [[0; 6]; 2];
+        }
+        net.refresh_accumulator(board, &mut self.entries[0].acc);
+        self.entries[0].ready = [true; 2];
+    }
+
+    #[inline]
+    pub fn push_move(&mut self, board: &Board, mv: Move, ply: usize) {
+        self.push(Delta::for_move(board, mv), ply);
+    }
+
+    #[inline]
+    pub fn push_null(&mut self, ply: usize) {
+        self.push(Delta::NONE, ply);
+    }
+
+    #[inline]
+    fn push(&mut self, delta: Delta, ply: usize) {
+        let entry = &mut self.entries[ply + 1];
+        entry.delta = delta;
+        entry.ready = [false; 2];
+    }
+
+    #[inline]
+    pub fn evaluate(&mut self, net: &NnueNetwork, board: &Board, ply: usize) -> i32 {
+        for perspective in [WHITE, BLACK] {
+            if !self.entries[ply].ready[perspective] {
+                self.bring_up_to_date(net, board, ply, perspective);
+            }
+        }
+        net.evaluate(&self.entries[ply].acc, board.side, output_bucket(board))
+    }
+
+    fn bring_up_to_date(&mut self, net: &NnueNetwork, board: &Board, ply: usize, p: usize) {
+        let view = KingView::of(board, p);
+        let mut base = ply;
+        while !self.entries[base].ready[p] {
+            if base == 0 || self.entries[base].delta.refresh[p] {
+                self.refresh_from_slot(net, board, ply, p, view);
+                return;
+            }
+            base -= 1;
+        }
+        for i in base + 1..=ply {
+            let (left, right) = self.entries.split_at_mut(i);
+            let entry = &mut right[0];
+            let src = &left[i - 1].acc.side[p];
+            net.apply_delta(&entry.delta, p, view, src, &mut entry.acc.side[p]);
+            entry.ready[p] = true;
+        }
+    }
+
+    fn refresh_from_slot(
+        &mut self,
+        net: &NnueNetwork,
+        board: &Board,
+        ply: usize,
+        p: usize,
+        view: KingView,
+    ) {
+        let index = (p * 2 + usize::from(view.flip != 0)) * KING_BUCKETS + view.base / PIECE_INPUTS;
+        let slot = &mut self.slots[index];
+        let mut subs = [0usize; 64];
+        let mut adds = [0usize; 64];
+        let (mut sub_len, mut add_len) = (0, 0);
+        for color in 0..2 {
+            for kind in 0..6 {
+                let now = board.pieces[kind] & board.colors[color];
+                let before = std::mem::replace(&mut slot.pieces[color][kind], now);
+                let mut gone = before & !now;
+                while gone != 0 {
+                    subs[sub_len] = view.feature(p, (color, kind, pop_lsb(&mut gone)));
+                    sub_len += 1;
+                }
+                let mut come = now & !before;
+                while come != 0 {
+                    adds[add_len] = view.feature(p, (color, kind, pop_lsb(&mut come)));
+                    add_len += 1;
+                }
+            }
+        }
+        let side = &mut slot.side.0;
+        let paired = sub_len.min(add_len);
+        for i in 0..paired {
+            sub_add_in_place(side, net.row(subs[i]), net.row(adds[i]));
+        }
+        for &feature in &subs[paired..sub_len] {
+            for (a, &w) in side.iter_mut().zip(net.row(feature)) {
+                *a = a.wrapping_sub(w);
+            }
+        }
+        for &feature in &adds[paired..add_len] {
+            for (a, &w) in side.iter_mut().zip(net.row(feature)) {
+                *a = a.wrapping_add(w);
+            }
+        }
+        let entry = &mut self.entries[ply];
+        entry.acc.side[p] = *side;
+        entry.ready[p] = true;
+    }
+}
+
 fn invalid_size_error(len: u64) -> String {
     format!(
-        "Invalid NNUE file size: {} bytes (expected {} or {} padded)",
-        len, RAW_BYTES, PADDED_BYTES
+        "Invalid NNUE file size: {} bytes (expected {} or {} padded, or {} or {} padded with output layers)",
+        len, RAW_BYTES, PADDED_BYTES, LAYERED_RAW_BYTES, LAYERED_PADDED_BYTES
     )
+}
+
+fn raw_size(len: u64) -> Option<usize> {
+    [
+        (RAW_BYTES, PADDED_BYTES),
+        (LAYERED_RAW_BYTES, LAYERED_PADDED_BYTES),
+    ]
+    .into_iter()
+    .find(|&(raw, padded)| len == raw as u64 || len == padded as u64)
+    .map(|(raw, _)| raw)
 }
 
 fn read_network_bytes(path: &Path) -> Result<Vec<u8>, String> {
@@ -185,12 +486,12 @@ fn read_network_bytes(path: &Path) -> Result<Vec<u8>, String> {
         return Err("Invalid NNUE file: not a regular file".to_string());
     }
     let expected_len = meta.len();
-    if expected_len != RAW_BYTES as u64 && expected_len != PADDED_BYTES as u64 {
+    if raw_size(expected_len).is_none() {
         return Err(invalid_size_error(expected_len));
     }
 
-    let mut bytes = Vec::with_capacity(PADDED_BYTES);
-    file.take(PADDED_BYTES as u64 + 1)
+    let mut bytes = Vec::with_capacity(expected_len as usize + 1);
+    file.take(expected_len + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| format!("Failed to read NNUE file: {}", e))?;
 
@@ -201,14 +502,12 @@ fn read_network_bytes(path: &Path) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-fn validate_network_bytes(bytes: &[u8]) -> Result<(), String> {
-    if bytes.len() != RAW_BYTES && bytes.len() != PADDED_BYTES {
-        return Err(invalid_size_error(bytes.len() as u64));
-    }
-    if !is_valid_padding(&bytes[RAW_BYTES..]) {
+fn validate_network_bytes(bytes: &[u8]) -> Result<usize, String> {
+    let raw = raw_size(bytes.len() as u64).ok_or_else(|| invalid_size_error(bytes.len() as u64))?;
+    if !is_valid_padding(&bytes[raw..]) {
         return Err("Invalid NNUE file: unexpected padding bytes".to_string());
     }
-    Ok(())
+    Ok(raw)
 }
 
 fn is_valid_padding(padding: &[u8]) -> bool {
@@ -220,111 +519,11 @@ fn is_valid_padding(padding: &[u8]) -> bool {
     all_zero || bullet_fill
 }
 
-fn weights_fit_i16(l1w: &[[i16; HIDDEN]; 2]) -> bool {
+fn weights_fit_i16(l1w: &OutputWeights) -> bool {
     l1w.iter()
         .flatten()
+        .flatten()
         .all(|&w| (-FAST_WEIGHT_MAX..=FAST_WEIGHT_MAX).contains(&w))
-}
-
-#[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
-#[target_feature(enable = "avx2")]
-#[inline]
-unsafe fn screlu_dot_avx2(
-    stm: &[i16; HIDDEN],
-    nstm: &[i16; HIDDEN],
-    w_stm: &[i16; HIDDEN],
-    w_nstm: &[i16; HIDDEN],
-) -> i64 {
-    use std::arch::x86_64::*;
-
-    let zero = _mm256_setzero_si256();
-    let qa = _mm256_set1_epi16(QA as i16);
-    let mut sum0 = _mm256_setzero_si256();
-    let mut sum1 = _mm256_setzero_si256();
-
-    for (acc, weights) in [(stm, w_stm), (nstm, w_nstm)] {
-        let acc_ptr = acc.as_ptr();
-        let w_ptr = weights.as_ptr();
-        let mut i = 0usize;
-        while i < HIDDEN {
-            let v0 = _mm256_loadu_si256(acc_ptr.add(i).cast::<__m256i>());
-            let v0 = _mm256_min_epi16(_mm256_max_epi16(v0, zero), qa);
-            let w0 = _mm256_loadu_si256(w_ptr.add(i).cast::<__m256i>());
-            let t0 = _mm256_mullo_epi16(v0, w0);
-            sum0 = _mm256_add_epi32(sum0, _mm256_madd_epi16(t0, v0));
-
-            let v1 = _mm256_loadu_si256(acc_ptr.add(i + 16).cast::<__m256i>());
-            let v1 = _mm256_min_epi16(_mm256_max_epi16(v1, zero), qa);
-            let w1 = _mm256_loadu_si256(w_ptr.add(i + 16).cast::<__m256i>());
-            let t1 = _mm256_mullo_epi16(v1, w1);
-            sum1 = _mm256_add_epi32(sum1, _mm256_madd_epi16(t1, v1));
-
-            i += 32;
-        }
-    }
-
-    let sum = _mm256_add_epi32(sum0, sum1);
-    let lo64 = _mm256_cvtepi32_epi64(_mm256_castsi256_si128(sum));
-    let hi64 = _mm256_cvtepi32_epi64(_mm256_extracti128_si256(sum, 1));
-    let sum64 = _mm256_add_epi64(lo64, hi64);
-    let s128 = _mm_add_epi64(
-        _mm256_castsi256_si128(sum64),
-        _mm256_extracti128_si256(sum64, 1),
-    );
-    let hi_lane = _mm_unpackhi_epi64(s128, s128);
-    _mm_cvtsi128_si64(_mm_add_epi64(s128, hi_lane))
-}
-
-#[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
-#[inline]
-fn screlu_dot_fast(
-    stm: &[i16; HIDDEN],
-    nstm: &[i16; HIDDEN],
-    w_stm: &[i16; HIDDEN],
-    w_nstm: &[i16; HIDDEN],
-) -> i64 {
-    unsafe { screlu_dot_avx2(stm, nstm, w_stm, w_nstm) }
-}
-
-#[cfg(any(test, not(all(target_arch = "x86_64", target_feature = "avx2"))))]
-#[inline]
-fn screlu_dot_portable(
-    stm: &[i16; HIDDEN],
-    nstm: &[i16; HIDDEN],
-    w_stm: &[i16; HIDDEN],
-    w_nstm: &[i16; HIDDEN],
-) -> i64 {
-    let qa = QA as i16;
-    let mut lanes = [0i32; 16];
-
-    for (acc, weights) in [(stm, w_stm), (nstm, w_nstm)] {
-        let (acc_chunks, _) = acc.as_chunks::<16>();
-        let (w_chunks, _) = weights.as_chunks::<16>();
-        for (acc_chunk, w_chunk) in acc_chunks.iter().zip(w_chunks.iter()) {
-            for j in 0..16 {
-                let v = acc_chunk[j].clamp(0, qa);
-                let t = v * w_chunk[j];
-                lanes[j] += t as i32 * v as i32;
-            }
-        }
-    }
-
-    let mut sum: i64 = 0;
-    for lane in lanes {
-        sum += lane as i64;
-    }
-    sum
-}
-
-#[cfg(not(all(target_arch = "x86_64", target_feature = "avx2")))]
-#[inline]
-fn screlu_dot_fast(
-    stm: &[i16; HIDDEN],
-    nstm: &[i16; HIDDEN],
-    w_stm: &[i16; HIDDEN],
-    w_nstm: &[i16; HIDDEN],
-) -> i64 {
-    screlu_dot_portable(stm, nstm, w_stm, w_nstm)
 }
 
 impl NnueNetwork {
@@ -345,7 +544,12 @@ impl NnueNetwork {
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
-        validate_network_bytes(bytes)?;
+        let raw = validate_network_bytes(bytes)?;
+        let layers = if raw == LAYERED_RAW_BYTES {
+            Some(Layers::from_bytes(&bytes[FEATURE_BYTES..raw])?)
+        } else {
+            None
+        };
 
         let mut cursor = 0usize;
         let mut next_i16 = || -> i16 {
@@ -354,26 +558,25 @@ impl NnueNetwork {
             v
         };
 
-        let mut l0w = vec![FeatureRow([0i16; HIDDEN]); INPUT_SIZE];
-        for feat in l0w.iter_mut() {
-            for w in feat.0.iter_mut() {
-                *w = next_i16();
-            }
-        }
+        let mut l0w = crate::hugepage::reserve(INPUT_SIZE)
+            .map_err(|e| format!("Failed to allocate memory for the NNUE file: {}", e))?;
+        l0w.extend((0..INPUT_SIZE).map(|_| FeatureRow(std::array::from_fn(|_| next_i16()))));
 
         let mut l0b = [0i16; HIDDEN];
         for b in l0b.iter_mut() {
             *b = next_i16();
         }
 
-        let mut l1w = [[0i16; HIDDEN]; 2];
-        for half in l1w.iter_mut() {
-            for w in half.iter_mut() {
+        let mut l1w: OutputWeights = [[[0i16; HIDDEN]; 2]; OUTPUT_BUCKETS];
+        let mut l1b = [0i16; OUTPUT_BUCKETS];
+        if layers.is_none() {
+            for w in l1w.iter_mut().flatten().flatten() {
                 *w = next_i16();
             }
+            for b in l1b.iter_mut() {
+                *b = next_i16();
+            }
         }
-
-        let l1b = next_i16();
         let fast_ok = weights_fit_i16(&l1w);
 
         Ok(Self {
@@ -382,11 +585,12 @@ impl NnueNetwork {
             l0w,
             l1b,
             fast_ok,
+            layers,
         })
     }
 
     #[cfg(test)]
-    fn from_output_layer(l1w: [[i16; HIDDEN]; 2], l1b: i16) -> Self {
+    fn from_output_layer(l1w: OutputWeights, l1b: [i16; OUTPUT_BUCKETS]) -> Self {
         let fast_ok = weights_fit_i16(&l1w);
         Self {
             l0b: [0; HIDDEN],
@@ -394,6 +598,7 @@ impl NnueNetwork {
             l0w: Vec::new(),
             l1b,
             fast_ok,
+            layers: None,
         }
     }
 
@@ -403,20 +608,20 @@ impl NnueNetwork {
     }
 
     pub fn refresh_accumulator(&self, board: &Board, acc: &mut Accumulator) {
-        acc.side[WHITE] = self.l0b;
-        acc.side[BLACK] = self.l0b;
+        self.refresh_side(board, WHITE, &mut acc.side[WHITE]);
+        self.refresh_side(board, BLACK, &mut acc.side[BLACK]);
+    }
 
+    fn refresh_side(&self, board: &Board, perspective: usize, side: &mut [i16; HIDDEN]) {
+        let view = KingView::of(board, perspective);
+        *side = self.l0b;
         for color in 0..2 {
             for kind in 0..6 {
                 let mut bb = board.pieces[kind] & board.colors[color];
                 while bb != 0 {
                     let sq = pop_lsb(&mut bb);
-                    let w_w = self.row(feature_index(WHITE, color, kind, sq));
-                    let b_w = self.row(feature_index(BLACK, color, kind, sq));
-                    for (a, &w) in acc.side[WHITE].iter_mut().zip(w_w.iter()) {
-                        *a = a.wrapping_add(w);
-                    }
-                    for (a, &w) in acc.side[BLACK].iter_mut().zip(b_w.iter()) {
+                    let row = self.row(view.feature(perspective, (color, kind, sq)));
+                    for (a, &w) in side.iter_mut().zip(row.iter()) {
                         *a = a.wrapping_add(w);
                     }
                 }
@@ -424,115 +629,50 @@ impl NnueNetwork {
         }
     }
 
-    pub fn update_accumulator(
+    #[inline]
+    fn apply_delta(
+        &self,
+        delta: &Delta,
+        p: usize,
+        view: KingView,
+        src: &[i16; HIDDEN],
+        dst: &mut [i16; HIDDEN],
+    ) {
+        let sub = |i: usize| self.row(view.feature(p, delta.subs[i]));
+        let add = |i: usize| self.row(view.feature(p, delta.adds[i]));
+        match (delta.sub_len, delta.add_len) {
+            (0, _) => *dst = *src,
+            (1, _) => sub_add(dst, src, sub(0), add(0)),
+            (_, 1) => sub_sub_add(dst, src, sub(0), sub(1), add(0)),
+            _ => sub_sub_add_add(dst, src, sub(0), sub(1), add(0), add(1)),
+        }
+    }
+
+    #[cfg(test)]
+    fn update_accumulator(
         &self,
         src: &Accumulator,
         dst: &mut Accumulator,
         prev_board: &Board,
         mv: Move,
     ) {
-        let us = prev_board.side;
-        let them = us ^ 1;
-        let from = mv.from();
-        let to = mv.to();
-        let flag = mv.flag();
-        let moving_kind = (prev_board.mailbox[from] as usize) % 6;
-
-        match flag {
-            FLAG_QUIET | FLAG_DOUBLE_PUSH => {
-                for p in 0..2 {
-                    let s = feature_index(p, us, moving_kind, from);
-                    let a = feature_index(p, us, moving_kind, to);
-                    sub_add(&mut dst.side[p], &src.side[p], self.row(s), self.row(a));
-                }
-            }
-            FLAG_CAPTURE => {
-                let cap_kind = (prev_board.mailbox[to] as usize) % 6;
-                for p in 0..2 {
-                    let s1 = feature_index(p, us, moving_kind, from);
-                    let s2 = feature_index(p, them, cap_kind, to);
-                    let a = feature_index(p, us, moving_kind, to);
-                    sub_sub_add(
-                        &mut dst.side[p],
-                        &src.side[p],
-                        self.row(s1),
-                        self.row(s2),
-                        self.row(a),
-                    );
-                }
-            }
-            FLAG_EP => {
-                let cap_sq = if us == WHITE { to - 8 } else { to + 8 };
-                for p in 0..2 {
-                    let s1 = feature_index(p, us, PAWN, from);
-                    let s2 = feature_index(p, them, PAWN, cap_sq);
-                    let a = feature_index(p, us, PAWN, to);
-                    sub_sub_add(
-                        &mut dst.side[p],
-                        &src.side[p],
-                        self.row(s1),
-                        self.row(s2),
-                        self.row(a),
-                    );
-                }
-            }
-            FLAG_KING_CASTLE | FLAG_QUEEN_CASTLE => {
-                let queen_side = flag == FLAG_QUEEN_CASTLE;
-                let r_from = prev_board.castle_rooks[castle_index(us, queen_side)] as usize;
-                let r_to = (from & 56) + if queen_side { 3 } else { 5 };
-                for p in 0..2 {
-                    let s1 = feature_index(p, us, KING, from);
-                    let s2 = feature_index(p, us, ROOK, r_from);
-                    let a1 = feature_index(p, us, KING, to);
-                    let a2 = feature_index(p, us, ROOK, r_to);
-                    sub_sub_add_add(
-                        &mut dst.side[p],
-                        &src.side[p],
-                        self.row(s1),
-                        self.row(s2),
-                        self.row(a1),
-                        self.row(a2),
-                    );
-                }
-            }
-            FLAG_PROMO_N | FLAG_PROMO_B | FLAG_PROMO_R | FLAG_PROMO_Q => {
-                let promo_kind = mv.promo_piece();
-                for p in 0..2 {
-                    let s = feature_index(p, us, PAWN, from);
-                    let a = feature_index(p, us, promo_kind, to);
-                    sub_add(&mut dst.side[p], &src.side[p], self.row(s), self.row(a));
-                }
-            }
-            FLAG_PROMO_CAP_N | FLAG_PROMO_CAP_B | FLAG_PROMO_CAP_R | FLAG_PROMO_CAP_Q => {
-                let promo_kind = mv.promo_piece();
-                let cap_kind = (prev_board.mailbox[to] as usize) % 6;
-                for p in 0..2 {
-                    let s1 = feature_index(p, us, PAWN, from);
-                    let s2 = feature_index(p, them, cap_kind, to);
-                    let a = feature_index(p, us, promo_kind, to);
-                    sub_sub_add(
-                        &mut dst.side[p],
-                        &src.side[p],
-                        self.row(s1),
-                        self.row(s2),
-                        self.row(a),
-                    );
-                }
-            }
-            _ => {
-                let next_board = prev_board.make(mv);
-                self.refresh_accumulator(&next_board, dst);
+        let delta = Delta::for_move(prev_board, mv);
+        for p in 0..2 {
+            if delta.refresh[p] {
+                self.refresh_side(&prev_board.make(mv), p, &mut dst.side[p]);
+            } else {
+                let view = KingView::of(prev_board, p);
+                self.apply_delta(&delta, p, view, &src.side[p], &mut dst.side[p]);
             }
         }
     }
 
     #[cold]
     #[inline(never)]
-    fn evaluate_scalar(&self, acc: &Accumulator, side_to_move: usize) -> i32 {
+    fn evaluate_scalar(&self, acc: &Accumulator, side_to_move: usize, bucket: usize) -> i32 {
         let stm = &acc.side[side_to_move];
         let nstm = &acc.side[side_to_move ^ 1];
-        let w_stm = &self.l1w[0];
-        let w_nstm = &self.l1w[1];
+        let [w_stm, w_nstm] = &self.l1w[bucket];
         let qa_i16 = QA as i16;
 
         let mut sum: i64 = 0;
@@ -545,33 +685,42 @@ impl NnueNetwork {
             sum += (v * v * w_nstm[i] as i32) as i64;
         }
 
-        let cp = ((sum / QA as i64) + self.l1b as i64) * SCALE as i64 / (QA as i64 * QB as i64);
+        let cp =
+            ((sum / QA as i64) + self.l1b[bucket] as i64) * SCALE as i64 / (QA as i64 * QB as i64);
         cp.clamp(-MAX_NNUE_EVAL as i64, MAX_NNUE_EVAL as i64) as i32
     }
 
     #[inline]
-    pub fn evaluate(&self, acc: &Accumulator, side_to_move: usize) -> i32 {
-        if !self.fast_ok {
-            return self.evaluate_scalar(acc, side_to_move);
-        }
-
+    pub fn evaluate(&self, acc: &Accumulator, side_to_move: usize, bucket: usize) -> i32 {
         let stm = &acc.side[side_to_move];
         let nstm = &acc.side[side_to_move ^ 1];
-        let sum = screlu_dot_fast(stm, nstm, &self.l1w[0], &self.l1w[1]);
-        let cp = ((sum / QA as i64) + self.l1b as i64) * SCALE as i64 / (QA as i64 * QB as i64);
+        if let Some(layers) = &self.layers {
+            return layers
+                .evaluate(stm, nstm, bucket)
+                .clamp(-MAX_NNUE_EVAL, MAX_NNUE_EVAL);
+        }
+        if !self.fast_ok {
+            return self.evaluate_scalar(acc, side_to_move, bucket);
+        }
+
+        let [w_stm, w_nstm] = &self.l1w[bucket];
+        let sum = Native::screlu_dot(stm, nstm, w_stm, w_nstm);
+        let cp =
+            ((sum / QA as i64) + self.l1b[bucket] as i64) * SCALE as i64 / (QA as i64 * QB as i64);
         cp.clamp(-MAX_NNUE_EVAL as i64, MAX_NNUE_EVAL as i64) as i32
     }
 
     pub fn evaluate_board(&self, board: &Board) -> i32 {
         let mut acc = Accumulator::zeroed();
         self.refresh_accumulator(board, &mut acc);
-        self.evaluate(&acc, board.side)
+        self.evaluate(&acc, board.side, output_bucket(board))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kernels::portable::Portable;
     use std::path::PathBuf;
 
     fn temp_path(tag: &str) -> PathBuf {
@@ -629,8 +778,8 @@ mod tests {
     #[cfg(feature = "embed-net")]
     #[test]
     fn embedded_network_is_identical_to_net_file() {
-        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../nets/net-001.bin");
-        assert_eq!(fs::read(file).expect("read nets/net-001.bin"), EMBEDDED_NET);
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../nets/net-002.bin");
+        assert_eq!(fs::read(file).expect("read nets/net-002.bin"), EMBEDDED_NET);
         let a = NnueNetwork::load(file).expect("load file");
         let b = NnueNetwork::load_embedded().expect("load embedded");
         assert_eq!(b.l0w.as_ptr() as usize % 64, 0);
@@ -679,6 +828,49 @@ mod tests {
         assert!(write_and_load("bullet_dirty", &bullet).is_err());
     }
 
+    #[test]
+    fn network_with_output_layers_is_recognised_by_size() {
+        let mut bytes = Vec::with_capacity(LAYERED_PADDED_BYTES);
+        for k in 0..FEATURE_BYTES / 2 {
+            bytes.extend((layout_value(k) >> 9).to_le_bytes());
+        }
+        let tail = crate::layers::tests::random_tail(0x7E57_AB1E);
+        bytes.extend(&tail);
+        assert_eq!(bytes.len(), LAYERED_RAW_BYTES);
+        let raw = write_and_load("layered_raw", &bytes).expect("raw layered network");
+        while bytes.len() < LAYERED_PADDED_BYTES {
+            bytes.push(BULLET_PADDING[(bytes.len() - LAYERED_RAW_BYTES) % BULLET_PADDING.len()]);
+        }
+        let padded = write_and_load("layered_padded", &bytes).expect("padded layered network");
+        assert!(raw.layers.is_some() && padded.layers.is_some());
+        assert_eq!(
+            padded.l0b[HIDDEN - 1],
+            layout_value(FEATURE_BYTES / 2 - 1) >> 9
+        );
+
+        let layers: Layers = Layers::from_bytes(&tail).expect("output layers");
+        let mut distinct = std::collections::HashSet::new();
+        for fen in ACC_TEST_FENS {
+            let board = Board::from_fen(fen).expect("valid test position");
+            let mut acc = Accumulator::zeroed();
+            padded.refresh_accumulator(&board, &mut acc);
+            let want = layers.evaluate(
+                &acc.side[board.side],
+                &acc.side[board.side ^ 1],
+                output_bucket(&board),
+            );
+            assert_eq!(padded.evaluate_board(&board), want, "{fen}");
+            assert_eq!(raw.evaluate_board(&board), want, "{fen}");
+            distinct.insert(want);
+        }
+        assert!(distinct.len() > 1);
+
+        bytes[LAYERED_PADDED_BYTES - 1] ^= 0xFF;
+        assert!(write_and_load("layered_dirty", &bytes).is_err());
+        bytes.truncate(LAYERED_RAW_BYTES - 1);
+        assert!(write_and_load("layered_short", &bytes).is_err());
+    }
+
     fn layout_value(index: usize) -> i16 {
         (index.wrapping_mul(0x9E37) ^ (index >> 11)) as u16 as i16
     }
@@ -708,19 +900,25 @@ mod tests {
             assert_eq!(net.l0b[j], layout_value(l0b_base + j), "l0b[{}]", j);
         }
         let l1w_base = l0b_base + HIDDEN;
-        for half in 0..2 {
-            for j in 0..HIDDEN {
-                assert_eq!(
-                    net.l1w[half][j],
-                    layout_value(l1w_base + half * HIDDEN + j),
-                    "l1w[{}][{}]",
-                    half,
-                    j
-                );
+        for bucket in 0..OUTPUT_BUCKETS {
+            for half in 0..2 {
+                for j in 0..HIDDEN {
+                    assert_eq!(
+                        net.l1w[bucket][half][j],
+                        layout_value(l1w_base + (bucket * 2 + half) * HIDDEN + j),
+                        "l1w[{}][{}][{}]",
+                        bucket,
+                        half,
+                        j
+                    );
+                }
             }
         }
-        assert_eq!(l1w_base + 2 * HIDDEN + 1, RAW_I16_COUNT);
-        assert_eq!(net.l1b, layout_value(RAW_I16_COUNT - 1));
+        let l1b_base = l1w_base + OUTPUT_BUCKETS * 2 * HIDDEN;
+        assert_eq!(l1b_base + OUTPUT_BUCKETS, RAW_I16_COUNT);
+        for bucket in 0..OUTPUT_BUCKETS {
+            assert_eq!(net.l1b[bucket], layout_value(l1b_base + bucket));
+        }
         assert_eq!(net.fast_ok, weights_fit_i16(&net.l1w));
     }
 
@@ -742,10 +940,118 @@ mod tests {
         NnueNetwork {
             l0w: vec![FeatureRow([0i16; HIDDEN]); INPUT_SIZE],
             l0b: [l0b; HIDDEN],
-            l1w: [[l1w; HIDDEN]; 2],
-            l1b,
-            fast_ok: weights_fit_i16(&[[l1w; HIDDEN]; 2]),
+            l1w: [[[l1w; HIDDEN]; 2]; OUTPUT_BUCKETS],
+            l1b: [l1b; OUTPUT_BUCKETS],
+            fast_ok: weights_fit_i16(&[[[l1w; HIDDEN]; 2]; OUTPUT_BUCKETS]),
+            layers: None,
         }
+    }
+
+    fn bullet_features(board: &Board, perspective: usize) -> Vec<usize> {
+        let relative = |sq: usize| if perspective == WHITE { sq } else { sq ^ 56 };
+        let ksq = relative(king_square(board, perspective));
+        let mut expanded = [0usize; 64];
+        for (idx, elem) in expanded.iter_mut().enumerate() {
+            *elem = KING_BUCKET_LAYOUT[(idx / 8) * 4 + [0, 1, 2, 3, 3, 2, 1, 0][idx % 8]];
+        }
+        let flip = if ksq % 8 > 3 { 7 } else { 0 };
+        let mut out = Vec::new();
+        for sq in 0..64 {
+            for color in 0..2 {
+                for kind in 0..6 {
+                    if board.pieces[kind] & board.colors[color] & (1u64 << sq) != 0 {
+                        let theirs = usize::from(color != perspective);
+                        let chess768 = [0, 384][theirs] + 64 * kind + relative(sq);
+                        out.push(768 * expanded[ksq] + (chess768 ^ flip));
+                    }
+                }
+            }
+        }
+        out.sort_unstable();
+        out
+    }
+
+    #[test]
+    fn features_match_the_trainer_for_every_king_square() {
+        crate::bitboard::init();
+        let mut buckets = std::collections::HashSet::new();
+        for ksq in 0..64usize {
+            for perspective in [WHITE, BLACK] {
+                let view = KingView::new(perspective, ksq);
+                buckets.insert(view.base / PIECE_INPUTS);
+            }
+            let mut rows = vec![String::new(); 8];
+            let enemy = if ksq == 0 || ksq == 1 || ksq == 8 || ksq == 9 {
+                63
+            } else {
+                0
+            };
+            for (r, row) in rows.iter_mut().enumerate() {
+                for f in 0..8 {
+                    let sq = r * 8 + f;
+                    row.push(if sq == ksq {
+                        'K'
+                    } else if sq == enemy {
+                        'k'
+                    } else {
+                        '1'
+                    });
+                }
+            }
+            rows.reverse();
+            for side in ["w", "b"] {
+                let fen = format!("{} {} - - 0 1", rows.join("/"), side);
+                let Ok(board) = Board::from_fen(&fen) else {
+                    continue;
+                };
+                assert_views_match(&board);
+            }
+        }
+        assert_eq!(buckets.len(), KING_BUCKETS);
+        assert!(KING_BUCKET_LAYOUT.iter().all(|&b| b < KING_BUCKETS));
+        for fen in ACC_TEST_FENS {
+            assert_views_match(&Board::from_fen(fen).unwrap());
+        }
+    }
+
+    fn assert_views_match(board: &Board) {
+        for perspective in [WHITE, BLACK] {
+            let view = KingView::of(board, perspective);
+            let mut ours = Vec::new();
+            for color in 0..2 {
+                for kind in 0..6 {
+                    let mut bb = board.pieces[kind] & board.colors[color];
+                    while bb != 0 {
+                        let sq = pop_lsb(&mut bb);
+                        ours.push(view.feature(perspective, (color, kind, sq)));
+                    }
+                }
+            }
+            ours.sort_unstable();
+            assert_eq!(ours, bullet_features(board, perspective));
+        }
+    }
+
+    #[test]
+    fn output_buckets_follow_material_count() {
+        crate::bitboard::init();
+        for (fen, bucket) in [
+            (crate::board::STARTPOS_FEN, 7),
+            ("4k3/8/8/8/8/8/8/4K3 w - - 0 1", 0),
+            ("4k3/8/8/8/8/8/PPP5/4K3 w - - 0 1", 0),
+            ("4k3/8/8/8/8/8/PPPP4/4K3 w - - 0 1", 1),
+            ("4k3/pppppppp/8/8/8/8/PPPPPPPP/4K3 w - - 0 1", 4),
+        ] {
+            let board = Board::from_fen(fen).unwrap();
+            assert_eq!(output_bucket(&board), bucket, "{}", fen);
+        }
+        let mut net = uniform_network(100, 3, 0);
+        for (bucket, bias) in net.l1b.iter_mut().enumerate() {
+            *bias = 1000 * bucket as i16;
+        }
+        let few = Board::from_fen("4k3/8/8/8/8/8/8/4K3 w - - 0 1").unwrap();
+        let many = Board::from_fen(crate::board::STARTPOS_FEN).unwrap();
+        assert!(net.evaluate_board(&many) > net.evaluate_board(&few));
     }
 
     struct Xorshift64(u64);
@@ -783,34 +1089,34 @@ mod tests {
                 }
             }
 
-            let mut l1w = [[0i16; HIDDEN]; 2];
-            for half in l1w.iter_mut() {
-                for w in half.iter_mut() {
-                    *w = rng.next_range(-128, 128);
-                }
+            let bucket = case % OUTPUT_BUCKETS;
+            let mut l1w = [[[0i16; HIDDEN]; 2]; OUTPUT_BUCKETS];
+            for w in l1w[bucket].iter_mut().flatten() {
+                *w = rng.next_range(-128, 128);
             }
 
-            let l1b = rng.next() as i16;
+            let mut l1b = [0i16; OUTPUT_BUCKETS];
+            l1b[bucket] = rng.next() as i16;
             let net = NnueNetwork::from_output_layer(l1w, l1b);
             assert!(net.fast_ok, "case {}: expected fast_ok to be true", case);
 
             for side_to_move in [WHITE, BLACK] {
-                let fast = net.evaluate(&acc, side_to_move);
-                let scalar = net.evaluate_scalar(&acc, side_to_move);
+                let fast = net.evaluate(&acc, side_to_move, bucket);
+                let scalar = net.evaluate_scalar(&acc, side_to_move, bucket);
                 assert_eq!(
                     fast, scalar,
                     "mismatch on case {}, side_to_move={}",
                     case, side_to_move
                 );
 
-                let portable_sum = screlu_dot_portable(
+                let portable_sum = Portable::screlu_dot(
                     &acc.side[side_to_move],
                     &acc.side[side_to_move ^ 1],
-                    &net.l1w[0],
-                    &net.l1w[1],
+                    &net.l1w[bucket][0],
+                    &net.l1w[bucket][1],
                 );
                 assert_eq!(
-                    eval_from_sum(portable_sum, l1b),
+                    eval_from_sum(portable_sum, l1b[bucket]),
                     scalar,
                     "portable mismatch on case {}, side_to_move={}",
                     case,
@@ -859,18 +1165,17 @@ mod tests {
         for b in l0b.iter_mut() {
             *b = rng.next() as i16;
         }
-        let mut l1w = [[0i16; HIDDEN]; 2];
-        for half in l1w.iter_mut() {
-            for w in half.iter_mut() {
-                *w = rng.next_range(-128, 128);
-            }
+        let mut l1w = [[[0i16; HIDDEN]; 2]; OUTPUT_BUCKETS];
+        for w in l1w.iter_mut().flatten().flatten() {
+            *w = rng.next_range(-128, 128);
         }
         NnueNetwork {
             l0w,
             l0b,
             l1w,
-            l1b: rng.next() as i16,
+            l1b: std::array::from_fn(|_| rng.next() as i16),
             fast_ok: weights_fit_i16(&l1w),
+            layers: None,
         }
     }
 
@@ -1014,10 +1319,80 @@ mod tests {
                 }
                 while let (Some(board), Some(acc)) = (boards.pop(), accs.pop()) {
                     assert_same_acc(&acc, &refreshed(&net, &board), "after unwinding");
-                    assert_eq!(net.evaluate(&acc, board.side), net.evaluate_board(&board));
+                    assert_eq!(
+                        net.evaluate(&acc, board.side, output_bucket(&board)),
+                        net.evaluate_board(&board)
+                    );
                 }
             }
         }
+    }
+
+    fn walk_stack(
+        net: &NnueNetwork,
+        stack: &mut AccumulatorStack,
+        board: &Board,
+        ply: usize,
+        rng: &mut Xorshift64,
+        checked: &mut [usize; 3],
+    ) {
+        if rng.next().is_multiple_of(3) {
+            assert_eq!(stack.evaluate(net, board, ply), net.evaluate_board(board));
+            assert_same_acc(&stack.entries[ply].acc, &refreshed(net, board), "stack");
+            checked[0] += 1;
+        }
+        if ply >= 14 {
+            return;
+        }
+        if !board.in_check() && rng.next().is_multiple_of(4) {
+            let mut null_board = *board;
+            null_board.side ^= 1;
+            null_board.ep = None;
+            stack.push_null(ply);
+            assert_eq!(
+                stack.evaluate(net, &null_board, ply + 1),
+                net.evaluate_board(&null_board)
+            );
+            checked[1] += 1;
+        }
+        let legal = crate::movegen::generate_legal(board);
+        let moves = legal.as_slice();
+        for _ in 0..2.min(moves.len()) {
+            let kings: Vec<Move> = moves
+                .iter()
+                .copied()
+                .filter(|m| (board.mailbox[m.from()] as usize) % 6 == KING)
+                .collect();
+            let mv = if !kings.is_empty() && rng.next().is_multiple_of(3) {
+                checked[2] += 1;
+                kings[(rng.next() % kings.len() as u64) as usize]
+            } else {
+                moves[(rng.next() % moves.len() as u64) as usize]
+            };
+            stack.push_move(board, mv, ply);
+            walk_stack(net, stack, &board.make(mv), ply + 1, rng, checked);
+        }
+    }
+
+    #[test]
+    fn lazy_stack_matches_refresh_in_a_search_like_tree() {
+        crate::bitboard::init();
+        let mut rng = Xorshift64(0x1A2B_5AC4_0000_0077);
+        let mut checked = [0usize; 3];
+        let mut stack = AccumulatorStack::new(20);
+        for (i, fen) in ACC_TEST_FENS.iter().enumerate() {
+            let net = random_network(0x4444_1111 + i as u64);
+            let board = Board::from_fen(fen).unwrap();
+            stack.reset(&net, &board);
+            assert_eq!(
+                stack.evaluate(&net, &board, 0),
+                net.evaluate_board(&board),
+                "{}",
+                fen
+            );
+            walk_stack(&net, &mut stack, &board, 0, &mut rng, &mut checked);
+        }
+        assert!(checked.iter().all(|&n| n > 200), "{:?}", checked);
     }
 
     fn mirror_fen(fen: &str) -> String {
@@ -1087,29 +1462,32 @@ mod tests {
                 let acc = Accumulator {
                     side: [[acc_val; HIDDEN]; 2],
                 };
-                let net = NnueNetwork::from_output_layer([[w_val; HIDDEN]; 2], 1000);
+                let net = NnueNetwork::from_output_layer(
+                    [[[w_val; HIDDEN]; 2]; OUTPUT_BUCKETS],
+                    [1000; OUTPUT_BUCKETS],
+                );
                 assert!(net.fast_ok);
 
                 for side_to_move in [WHITE, BLACK] {
-                    let scalar = net.evaluate_scalar(&acc, side_to_move);
-                    assert_eq!(net.evaluate(&acc, side_to_move), scalar);
+                    let scalar = net.evaluate_scalar(&acc, side_to_move, 5);
+                    assert_eq!(net.evaluate(&acc, side_to_move, 5), scalar);
 
-                    let portable_sum = screlu_dot_portable(
+                    let portable_sum = Portable::screlu_dot(
                         &acc.side[side_to_move],
                         &acc.side[side_to_move ^ 1],
-                        &net.l1w[0],
-                        &net.l1w[1],
+                        &net.l1w[5][0],
+                        &net.l1w[5][1],
                     );
-                    assert_eq!(eval_from_sum(portable_sum, net.l1b), scalar);
+                    assert_eq!(eval_from_sum(portable_sum, net.l1b[5]), scalar);
                 }
             }
         }
 
         for bad_w in [i16::MIN, -129, 129, i16::MAX] {
             for (half, idx) in [(0, 0), (1, HIDDEN - 1)] {
-                let mut l1w = [[0i16; HIDDEN]; 2];
-                l1w[half][idx] = bad_w;
-                let net = NnueNetwork::from_output_layer(l1w, -42);
+                let mut l1w = [[[0i16; HIDDEN]; 2]; OUTPUT_BUCKETS];
+                l1w[OUTPUT_BUCKETS - 1][half][idx] = bad_w;
+                let net = NnueNetwork::from_output_layer(l1w, [-42; OUTPUT_BUCKETS]);
                 assert!(!net.fast_ok);
 
                 let acc = Accumulator {
@@ -1117,8 +1495,8 @@ mod tests {
                 };
                 for side_to_move in [WHITE, BLACK] {
                     assert_eq!(
-                        net.evaluate(&acc, side_to_move),
-                        net.evaluate_scalar(&acc, side_to_move)
+                        net.evaluate(&acc, side_to_move, OUTPUT_BUCKETS - 1),
+                        net.evaluate_scalar(&acc, side_to_move, OUTPUT_BUCKETS - 1)
                     );
                 }
             }

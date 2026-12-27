@@ -120,7 +120,7 @@ jobs:
               exit 1
             fi
           elif [ "$PLATFORM" = "macos" ]; then
-            file "$BIN" | tee file.txt
+            file -b "$BIN" | tee file.txt
             case "$TARGET" in
               aarch64-*) grep -q 'arm64' file.txt ;;
               x86_64-*) grep -q 'x86_64' file.txt ;;
@@ -148,7 +148,9 @@ jobs:
           echo "$VERSION"
           test "$VERSION" = "ArkChess ${TAG#v}"
           "$BIN" suite 4
-          "$BIN" bench 6
+          BENCH="$("$BIN" bench 8 | tail -n 1)"
+          echo "$BENCH"
+          test "$(cut -d ' ' -f 1 <<<"$BENCH")" = 50360
           OUT="$(printf 'uci\nisready\nquit\n' | "$BIN")"
           echo "$OUT"
           grep -q '^uciok' <<<"$OUT"

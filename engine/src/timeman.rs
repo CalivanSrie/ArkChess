@@ -7,6 +7,8 @@ use crate::tt::{MATE_SCORE, MATE_THRESHOLD};
 pub const DEFAULT_MOVE_OVERHEAD_MS: u64 = 30;
 pub const MAX_SEARCH_DEPTH: u32 = 128;
 const MAX_TIME_MS: u64 = 1_000_000_000_000;
+const POLL_INTERVAL: u64 = 1024;
+const CLOCK_POLL_INTERVAL: u64 = 256;
 
 #[derive(Debug, Default)]
 pub struct PonderState {
@@ -183,6 +185,14 @@ impl TimeManager {
         };
         self.clock_elapsed()
             .is_some_and(|e| e.as_secs_f64() >= limit_secs)
+    }
+
+    pub fn poll_interval(&self) -> u64 {
+        if self.hard_limit.is_some() {
+            CLOCK_POLL_INTERVAL
+        } else {
+            POLL_INTERVAL
+        }
     }
 
     #[inline]

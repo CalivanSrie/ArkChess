@@ -9,11 +9,11 @@ fn main() {
     }
     let manifest_dir =
         PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
-    let net = manifest_dir.join("..").join("nets").join("net-001.bin");
+    let net = manifest_dir.join("..").join("nets").join("net-002.bin");
     println!("cargo:rerun-if-changed={}", net.display());
     if !net.is_file() {
         eprintln!(
-            "error: feature `embed-net` needs the network file {} (copy net-001.bin into the repository's nets/ folder, or build with --no-default-features)",
+            "error: feature `embed-net` needs the network file {} (copy net-002.bin into the repository's nets/ folder, or build with --no-default-features)",
             net.display()
         );
         process::exit(1);

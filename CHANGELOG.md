@@ -4,6 +4,29 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+The format of network files is not covered: a minor version may need a new network.
+
+## [1.3.0] - 2026-12-27
+
+### Added
+
+- New network `net-002` with a larger architecture: `(768x4 -> 1024) x 2 -> 1x8`, with 4 king buckets, horizontal mirroring and 8 output buckets chosen by the number of pieces. It was trained on self-play positions scored by a Leela Chess Zero network and on positions with Stockfish evaluations from the Lichess evaluation database.
+- ProbCut and history pruning.
+- Correction history for the non-pawn pieces of each side, next to the one for the pawn structure, and continuation history for the move four plies back.
+- SSE2 and NEON code for the network, used by the `x86-64` and `arm64` builds. All CPU types give the same evaluation and node counts.
+
+### Changed
+
+- `EvalFile` needs a network of the new architecture; networks made for earlier versions, including `net-001`, are rejected with a message.
+- History tables are kept between the moves of a game and cleared by `ucinewgame` and by the other actions that clear the transposition table.
+- Null move reduction grows with the margin over beta, reductions are larger at expected cut nodes and for losing captures, and reverse futility pruning returns a softer score.
+- Faster legal move generation, quiescence move generation and accumulator updates.
+- On Linux, the hash table and the network weights ask for transparent huge pages.
+- Fuller credits in the README, and the Stockfish copyright notice for the adapted Syzygy root move ranking in `THIRD_PARTY_LICENSES.md`.
+
+### Fixed
+
+- With a time limit, the clock is checked every 256 nodes instead of every 1024, so slow computers no longer overshoot it as easily.
 
 ## [1.2.1] - 2026-12-13
 
