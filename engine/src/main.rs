@@ -5,6 +5,9 @@ mod board;
 #[cfg(target_arch = "x86_64")]
 mod cpu;
 mod eval;
+mod hugepage;
+mod kernels;
+mod layers;
 mod movegen;
 mod nnue;
 mod output;
@@ -481,8 +484,8 @@ mod tests {
     #[test]
     fn embedded_bench_matches_file_bench() {
         bitboard::init();
-        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../nets/net-001.bin");
-        let from_file = NnueNetwork::load(file).expect("load nets/net-001.bin");
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../nets/net-002.bin");
+        let from_file = NnueNetwork::load(file).expect("load nets/net-002.bin");
         let embedded = NnueNetwork::load_embedded().expect("load embedded net");
         let (file_out, embedded_out) = std::thread::Builder::new()
             .stack_size(SEARCH_STACK_SIZE)

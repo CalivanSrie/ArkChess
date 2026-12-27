@@ -1018,7 +1018,7 @@ mod tests {
         crate::bitboard::init();
         let mut state = UciState::new();
         let embedded_cp = state.nnue.as_ref().unwrap().evaluate_board(&state.board);
-        state.set_eval_file(concat!(env!("CARGO_MANIFEST_DIR"), "/../nets/net-001.bin"));
+        state.set_eval_file(concat!(env!("CARGO_MANIFEST_DIR"), "/../nets/net-002.bin"));
         let file_cp = state.nnue.as_ref().unwrap().evaluate_board(&state.board);
         assert_eq!(embedded_cp, file_cp);
     }

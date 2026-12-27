@@ -8,7 +8,7 @@ stage/
 *.bin
 *.nnue
 nets/*
-!nets/net-001.bin
+!nets/net-002.bin
 *.rtbw
 *.rtbz
 Thumbs.db

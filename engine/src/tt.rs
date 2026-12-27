@@ -1,6 +1,8 @@
 use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::movegen::Move;
+use crate::search::Histories;
 
 pub const BOUND_NONE: u8 = 0;
 pub const BOUND_UPPER: u8 = 1;
@@ -21,6 +23,7 @@ const BYTES_PER_MB: usize = 1024 * 1024;
 pub struct TTEntry {
     pub mv: Move,
     pub score: i16,
+    pub eval: i16,
     pub depth: u8,
     pub bound: u8,
     pub age: u8,
@@ -61,6 +64,7 @@ impl Bucket {
 pub struct TranspositionTable {
     buckets: Vec<Bucket>,
     age: AtomicU8,
+    histories: Mutex<Vec<Option<Box<Histories>>>>,
 }
 
 #[inline]
@@ -78,6 +82,7 @@ fn unpack_data(data: u64) -> TTEntry {
     TTEntry {
         mv: Move((data & 0xFFFF) as u16),
         score: ((data >> 16) & 0xFFFF) as u16 as i16,
+        eval: ((data >> 32) & 0xFFFF) as u16 as i16,
         depth: ((data >> 48) & 0xFF) as u8,
         bound: ((data >> BOUND_SHIFT) & 0x3) as u8,
         age: ((data >> AGE_SHIFT) & 0x3F) as u8,
@@ -138,14 +143,13 @@ impl TranspositionTable {
             .checked_mul(BYTES_PER_MB)
             .ok_or_else(|| format!("Hash size {} MB is too large for this platform", mb))?;
         let num_buckets = (bytes / std::mem::size_of::<Bucket>()).max(1);
-        let mut buckets = Vec::new();
-        buckets
-            .try_reserve_exact(num_buckets)
+        let mut buckets: Vec<Bucket> = crate::hugepage::reserve(num_buckets)
             .map_err(|e| format!("Failed to allocate {} MB hash table: {}", mb, e))?;
         buckets.extend((0..num_buckets).map(|_| Bucket::new()));
         Ok(Self {
             buckets,
             age: AtomicU8::new(0),
+            histories: Mutex::new(Vec::new()),
         })
     }
 
@@ -153,7 +157,27 @@ impl TranspositionTable {
         Self {
             buckets: vec![Bucket::new()],
             age: AtomicU8::new(0),
+            histories: Mutex::new(Vec::new()),
         }
+    }
+
+    fn lock_histories(&self) -> MutexGuard<'_, Vec<Option<Box<Histories>>>> {
+        self.histories
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn take_histories(&self, tid: usize) -> Box<Histories> {
+        let kept = self.lock_histories().get_mut(tid).and_then(Option::take);
+        kept.unwrap_or_else(Histories::new)
+    }
+
+    pub fn store_histories(&self, tid: usize, histories: Box<Histories>) {
+        let mut slots = self.lock_histories();
+        if slots.len() <= tid {
+            slots.resize_with(tid + 1, || None);
+        }
+        slots[tid] = Some(histories);
     }
 
     pub fn clear(&self) {
@@ -164,6 +188,7 @@ impl TranspositionTable {
             }
         }
         self.age.store(0, Ordering::Relaxed);
+        self.lock_histories().clear();
     }
 
     pub fn new_search(&self) {
@@ -175,6 +200,18 @@ impl TranspositionTable {
     #[inline]
     fn bucket_index(&self, hash: u64) -> usize {
         ((hash as u128 * self.buckets.len() as u128) >> 64) as usize
+    }
+
+    #[inline(always)]
+    pub fn prefetch(&self, hash: u64) {
+        #[cfg(target_arch = "x86_64")]
+        {
+            use std::arch::x86_64::{_mm_prefetch, _MM_HINT_T0};
+            let bucket: *const Bucket = &self.buckets[self.bucket_index(hash)];
+            unsafe { _mm_prefetch::<_MM_HINT_T0>(bucket.cast::<i8>()) };
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        let _ = hash;
     }
 
     #[inline]
