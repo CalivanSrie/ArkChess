@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The format of network files is not covered: a minor version may need a new network.
 
+## [1.3.1] - 2026-12-28
+
+The engine plays exactly like 1.3.0. This version corrects the documents that come with it.
+
+### Fixed
+
+- `THIRD_PARTY_LICENSES.md` now has the notice of Ethereal, the source of the static exchange evaluation, the late move reduction formula and the 960 Chess960 perft positions, and the notices of the libraries built into the Rust standard library.
+- README: the credits link to the projects, and the complete Syzygy tables for up to 7 pieces are 3,022 files, not more than 37,000.
+
 ## [1.3.0] - 2026-12-27
 
 ### Added
