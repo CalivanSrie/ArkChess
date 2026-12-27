@@ -15,7 +15,7 @@
 
 **[♞ Challenge ArkChessBot on Lichess](https://lichess.org/@/ArkChessBot)**
 
-[Download](#download) · [Build](#build) · [UCI options](#uci) · [Syzygy](#syzygy-tablebases) · [License](#-license)
+[Features](#-features) · [Download](#-download) · [Build](#-build) · [UCI options](#-uci) · [Syzygy](#-syzygy-tablebases) · [License](#-license)
 
 </div>
 
@@ -56,7 +56,7 @@
 
 ## 🚀 Usage
 
-### Download
+### 📦 Download
 
 [Releases](https://github.com/CalivanSrie/ArkChess/releases) contain archives for Windows (`.zip`), Linux and macOS (`.tar.gz`) with the network already embedded. Each archive holds the `arkchess` binary (`arkchess.exe` on Windows), `LICENSE`, `THIRD_PARTY_LICENSES.md` and `README.md`. Archive names include the release tag, for example `arkchess-v1.3.0-linux-x86-64-v3.tar.gz` for version 1.3.0. `SHA256SUMS.txt` lists the SHA-256 of each archive.
 
@@ -102,7 +102,7 @@ Expand-Archive .\arkchess-v1.3.0-windows-x86-64-v3.zip -DestinationPath .
 > [!NOTE]
 > Archives from version 1.0.1 onwards also carry a build provenance attestation from GitHub Actions. With the [GitHub CLI](https://cli.github.com/) you can check that an archive was built by this repository's release workflow: `gh attestation verify arkchess-v1.3.0-linux-x86-64-v3.tar.gz --repo CalivanSrie/ArkChess`.
 
-### Build
+### 🔨 Build
 
 Requires Rust; the version is pinned in `engine/rust-toolchain.toml` and installed automatically by `rustup`.
 
@@ -132,7 +132,10 @@ The binary is `engine/target/release/arkchess` (`arkchess.exe` on Windows) and r
 
 The network `nets/net-002.bin` is embedded by default. To build without it, use `cargo build --release --no-default-features`; the engine then uses PeSTO unless `EvalFile` points to a network file.
 
-### UCI
+> [!NOTE]
+> Version 1.3.0 uses a new network architecture. Networks made for earlier versions, including `net-001.bin`, cannot be loaded.
+
+### 🔧 UCI
 
 Run `arkchess` with no arguments to start the UCI protocol.
 
@@ -153,7 +156,7 @@ Run `arkchess` with no arguments to start the UCI protocol.
 
 Commands: `uci`, `isready`, `ucinewgame`, `setoption`, `position (startpos | fen <fen>) [moves ...]`, `go` (`depth`, `nodes`, `mate`, `movetime`, `wtime`, `btime`, `winc`, `binc`, `movestogo`, `infinite`, `ponder`), `ponderhit`, `stop`, `quit`. Extras: `d` prints the board, `eval` prints the static evaluation.
 
-### Command line
+### 💻 Command line
 
 ```
 arkchess [uci]                     Start the UCI protocol
@@ -165,15 +168,15 @@ arkchess help                      Print the list of commands
 arkchess --version                 Print the engine name and version
 ```
 
-### Chess GUIs
+### 🧩 Chess GUIs
 
 ArkChess works with any UCI GUI, for example [Cute Chess](https://cutechess.com/), [Arena](http://www.playwitharena.de/) and [En Croissant](https://encroissant.org/). Add the `arkchess` binary as a new UCI engine; no extra files are needed.
 
-### Lichess bots
+### 🌐 Lichess bots
 
 To run ArkChess as a Lichess bot, use the official [lichess-bot](https://github.com/lichess-bot-devs/lichess-bot) bridge and set the engine path to the `arkchess` binary with protocol `uci`.
 
-### Syzygy tablebases
+### 📂 Syzygy tablebases
 
 Set `SyzygyPath` to the folder (or folders) holding the `.rtbw` and `.rtbz` files. Table files are opened on first use and kept open, one file descriptor per file. The 5-piece set has about 290 files, the 6-piece set about 1,000 and the 7-piece set more than 37,000.
 
@@ -189,7 +192,7 @@ Set `SyzygyPath` to the folder (or folders) holding the `.rtbw` and `.rtbz` file
 
 - [Chess Programming Wiki](https://www.chessprogramming.org/)
 - [bullet](https://github.com/jw1912/bullet) by jw1912, used to train the network on self-play games plus positions and Stockfish evaluations from the [Lichess evaluation database](https://database.lichess.org/#evals) (`lichess_db_eval`, CC0), which make up about 52% of the training positions
-- [Leela Chess Zero](https://lczero.org/): the self-play training positions were scored with the network `T1-512x15x8h-distilled-swa-3395000`, contributed to the project by masterkni6. ArkChess does not include that network. Leela Chess Zero publishes its [training data](https://storage.lczero.org/files/training_data/) under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/)
+- [Leela Chess Zero](https://lczero.org/): the self-play training positions were scored with the network `T1-512x15x8h-distilled-swa-3395000`, contributed to the project by masterkni6. ArkChess does not include that network or any Leela Chess Zero games. Leela Chess Zero publishes its own [training data](https://storage.lczero.org/files/training_data/) under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/)
 - [PeSTO's evaluation function](https://www.chessprogramming.org/PeSTO%27s_Evaluation_Function) by Ronald Friederich, used when no network is loaded
 - [Chess960 Perft Results](https://www.chessprogramming.org/Chess960_Perft_Results) on the Chess Programming Wiki, the source of the 960 positions in the built-in Chess960 perft suite; the extra hard castling positions come from the perft tests of [Stockfish](https://github.com/official-stockfish/Stockfish), [python-chess](https://github.com/niklasf/python-chess) and [shakmaty](https://github.com/niklasf/shakmaty), and every node count was checked against shakmaty
 - [Syzygy tablebases](https://github.com/syzygy1/tb) by Ronald de Man
@@ -205,7 +208,7 @@ Copyright (C) 2026 Natthaphak Phongsakhot (ArkadianHaus)
 The binaries include [shakmaty](https://github.com/niklasf/shakmaty) and [shakmaty-syzygy](https://github.com/niklasf/shakmaty-syzygy) (GPL-3.0-or-later) and other Rust crates used under the MIT license; their notices and license texts are in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
 > [!NOTE]
-> ArkChess is an independent project and is not affiliated with Lichess. External pull requests are not accepted; see [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: see [SECURITY.md](SECURITY.md).
+> ArkChess is an independent project and is not affiliated with Lichess or Leela Chess Zero. External pull requests are not accepted at the moment; bug reports are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: see [SECURITY.md](SECURITY.md).
 
 ---
 
