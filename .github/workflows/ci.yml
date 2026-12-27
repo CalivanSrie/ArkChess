@@ -62,9 +62,21 @@ jobs:
           rustup target add x86_64-apple-darwin
           cargo test --release --locked --target x86_64-apple-darwin
           BIN=target-x86_64-apple-darwin/x86_64-apple-darwin/release/arkchess
-          file "$BIN" | tee file.txt
+          file -b "$BIN" | tee file.txt
           grep -q 'x86_64' file.txt
           BENCH="$("$BIN" bench 8 | tail -n 1)"
+          echo "$BENCH"
+          test "$(cut -d ' ' -f 1 <<<"$BENCH")" = 50360
+      - name: cargo test (static musl arm64, as released)
+        if: runner.os == 'Linux' && runner.arch == 'ARM64'
+        env:
+          RUSTFLAGS: -C target-cpu=generic -C target-feature=+crt-static
+          CARGO_TARGET_DIR: target-musl-arm64
+        run: |
+          rustup target add aarch64-unknown-linux-musl
+          cargo test --release --locked --target aarch64-unknown-linux-musl
+          cargo build --release --locked --target aarch64-unknown-linux-musl
+          BENCH="$(target-musl-arm64/aarch64-unknown-linux-musl/release/arkchess bench 8 | tail -n 1)"
           echo "$BENCH"
           test "$(cut -d ' ' -f 1 <<<"$BENCH")" = 50360
       - name: cargo test (static C runtime, as released)
@@ -136,9 +148,12 @@ jobs:
       - name: x86-64 build uses only baseline x86-64 instructions
         run: |
           objdump -d --no-show-raw-insn target-musl-x86-64/x86_64-unknown-linux-musl/release/arkchess \
-            | awk -F'\t' 'NF >= 2 { split($2, a, " "); print a[1] }' | sort -u > mnemonics.txt
+            | awk -f ../.github/scripts/mnemonics.awk | sort -u > mnemonics.txt
           wc -l < mnemonics.txt
+          test -s mnemonics.txt
           BAD='^(v[a-z0-9]+|popcnt|lzcnt|andn|bextr|blsi|blsr|blsmsk|bzhi|pdep|pext|shlx|shrx|sarx|rorx|mulx|movbe|lahf|sahf|cmpxchg16b|crc32[bwlq]?|lddqu|movddup|movshdup|movsldup|hadd(ps|pd)|hsub(ps|pd)|addsub(ps|pd)|fisttp[a-z]*|pshufb|phadd[a-z]*|phsub[a-z]*|pabs[bwd]|palignr|pmulhrsw|pmaddubsw|psign[bwd]|ptest|pblendvb|pblendw|blendv?p[sd]|pmin(sb|sd|uw|ud)|pmax(sb|sd|uw|ud)|pmulld|pmuldq|pcmpeqq|pcmpgtq|round[sp][sd]|dpp[sd]|insertps|extractps|pinsr[bdq]|pextr[bdq]|pmov[sz]x[a-z]*|packusdw|mpsadbw|phminposuw|movntdqa|pcmp[ei]str[im])$'
+          PREFIXED="$(printf '  401000:\tlock cmpxchg16b (%%rdi)\n' | awk -f ../.github/scripts/mnemonics.awk)"
+          grep -qE "$BAD" <<<"$PREFIXED"
           if grep -E "$BAD" mnemonics.txt; then
             echo "x86-64 build contains instructions above the x86-64 baseline" >&2
             exit 1

@@ -4,6 +4,7 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+The format of network files is not covered: a minor version may need a new network.
 
 ## [1.3.0] - 2026-12-27
 
@@ -21,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Null move reduction grows with the margin over beta, reductions are larger at expected cut nodes and for losing captures, and reverse futility pruning returns a softer score.
 - Faster legal move generation, quiescence move generation and accumulator updates.
 - On Linux, the hash table and the network weights ask for transparent huge pages.
+- Fuller credits in the README, and the Stockfish copyright notice for the adapted Syzygy root move ranking in `THIRD_PARTY_LICENSES.md`.
 
 ### Fixed
 

@@ -31,6 +31,28 @@ Used by: shakmaty 0.30.3, shakmaty-syzygy 0.28.1
 
 These crates do not ship a license file. The full text of the GNU General Public License version 3 is in [LICENSE](LICENSE).
 
+### Code adapted from Stockfish
+
+The ranking and scoring of root moves with Syzygy tablebases in `engine/src/syzygy.rs` is adapted, translated to Rust and modified for ArkChess in 2026, from the `root_probe` and `root_probe_wdl` functions in `src/syzygy/tbprobe.cpp` of [Stockfish](https://github.com/official-stockfish/Stockfish), which carries this notice:
+
+````text
+Stockfish, a UCI chess playing engine derived from Glaurung 2.1
+Copyright (C) 2004-2026 The Stockfish developers (see AUTHORS file)
+
+Stockfish is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Stockfish is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <http://www.gnu.org/licenses/>.
+````
+
 ## MIT License (MIT)
 
 Used by: bitflags 2.13.2, num-traits 0.2.19
