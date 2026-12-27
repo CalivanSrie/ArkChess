@@ -194,24 +194,24 @@ ArkChess builds on the work of many people. Thank you to all of them.
 
 ### 🧩 Engine
 
-- [Stockfish](https://github.com/official-stockfish/Stockfish) by the Stockfish developers (GPL-3.0-or-later): the ranking and scoring of root moves with Syzygy tablebases is adapted from its `root_probe` functions, and several search details follow its behaviour
-- [shakmaty](https://github.com/niklasf/shakmaty) and [shakmaty-syzygy](https://github.com/niklasf/shakmaty-syzygy) by Niklas Fiekas (GPL-3.0-or-later), used for tablebase probing
-- [Syzygy tablebases](https://github.com/syzygy1/tb) by Ronald de Man
-- [PeSTO's evaluation function](https://www.chessprogramming.org/PeSTO%27s_Evaluation_Function) by Ronald Friederich, used when no network is loaded
+- [Stockfish](https://github.com/official-stockfish/Stockfish) (GPL-3.0-or-later): the ranking and scoring of root moves with Syzygy tablebases is adapted from its `root_probe` functions, and several search details follow its behaviour
+- [shakmaty](https://github.com/niklasf/shakmaty) and [shakmaty-syzygy](https://github.com/niklasf/shakmaty/tree/master/shakmaty-syzygy) (GPL-3.0-or-later), used for tablebase probing
+- [Syzygy tablebases](https://github.com/syzygy1/tb), the endgame tables that ArkChess can read
+- [PeSTO's evaluation function](https://www.chessprogramming.org/PeSTO%27s_Evaluation_Function), used when no network is loaded
 - [Chess Programming Wiki](https://www.chessprogramming.org/), the reference for most of the techniques listed under [Features](#-features)
 
 ### 🧠 Network training
 
-- [bullet](https://github.com/jw1912/bullet) by Jamie Whiting (jw1912, MIT), used to train the network
+- [bullet](https://github.com/jw1912/bullet) (MIT), used to train the network
 - [Lichess evaluation database](https://database.lichess.org/#evals) (`lichess_db_eval`, CC0): positions with Stockfish evaluations, about 52% of the training positions. The rest come from ArkChess self-play games
-- [Leela Chess Zero](https://lczero.org/): the self-play positions were scored with the network `T1-512x15x8h-distilled-swa-3395000`, contributed to that project by masterkni6. ArkChess does not include that network or any Leela Chess Zero games. When asked about this use, a project member [replied](https://github.com/LeelaChessZero/lc0/discussions/2430#discussioncomment-20796240) that Leela Chess Zero networks are considered GPLv3 and that attribution is welcome
-- [lczerolens](https://github.com/Xmaster6y/lczerolens), for the [ONNX version](https://huggingface.co/lczerolens/t1-smolgen-512x15x8h-distilled-swa-3395000) of that network, and [ONNX Runtime](https://github.com/microsoft/onnxruntime) by Microsoft, which ran it
+- [Leela Chess Zero](https://github.com/LeelaChessZero/lc0) (GPL-3.0-or-later): the self-play positions were scored with the network `T1-512x15x8h-distilled-swa-3395000`. ArkChess does not include that network or any Leela Chess Zero games. See the [license discussion](https://github.com/LeelaChessZero/lc0/discussions/2430)
+- [lczerolens](https://github.com/Xmaster6y/lczerolens) (MIT), for the [ONNX version](https://huggingface.co/lczerolens/t1-smolgen-512x15x8h-distilled-swa-3395000) of that network, and [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT), which ran it
 
 ### 🧪 Testing
 
 - [Perft Results](https://www.chessprogramming.org/Perft_Results) and [Chess960 Perft Results](https://www.chessprogramming.org/Chess960_Perft_Results) on the Chess Programming Wiki ([CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)), the source of the standard positions and the 960 Chess960 positions in the built-in perft suite
 - The perft tests of [Stockfish](https://github.com/official-stockfish/Stockfish), [python-chess](https://github.com/niklasf/python-chess) and [shakmaty](https://github.com/niklasf/shakmaty), the source of the extra hard castling positions. Every Chess960 node count was checked against shakmaty
-- [fastchess](https://github.com/Disservin/fastchess) by Disservin, used to play test matches between versions, with the UHO openings by [Stefan Pohl](https://www.sp-cc.de/) from the [Stockfish books](https://github.com/official-stockfish/books) collection
+- [fastchess](https://github.com/Disservin/fastchess) (MIT), used to play test matches between versions, with the [UHO openings](https://www.sp-cc.de/) from the [Stockfish books](https://github.com/official-stockfish/books) collection
 - [Lichess](https://lichess.org/), for the bot platform
 
 ## 📜 License
@@ -220,7 +220,7 @@ Copyright (C) 2026 Natthaphak Phongsakhot (ArkadianHaus)
 
 [GPL-3.0-or-later](LICENSE). The embedded network `nets/net-002.bin` is distributed under the same license.
 
-The binaries include [shakmaty](https://github.com/niklasf/shakmaty) and [shakmaty-syzygy](https://github.com/niklasf/shakmaty-syzygy) (GPL-3.0-or-later), code adapted from [Stockfish](https://github.com/official-stockfish/Stockfish) (GPL-3.0-or-later), other Rust crates and the Rust standard library used under the MIT license, and, in the static Linux builds, musl and LLVM libunwind. Their notices and license texts are in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+The binaries include [shakmaty](https://github.com/niklasf/shakmaty) and [shakmaty-syzygy](https://github.com/niklasf/shakmaty/tree/master/shakmaty-syzygy) (GPL-3.0-or-later), code adapted from [Stockfish](https://github.com/official-stockfish/Stockfish) (GPL-3.0-or-later), other Rust crates and the Rust standard library used under the MIT license, and, in the static Linux builds, musl and LLVM libunwind. Their notices and license texts are in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
 > [!NOTE]
 > ArkChess is an independent project and is not affiliated with Lichess, Stockfish or Leela Chess Zero. External pull requests are not accepted at the moment; bug reports are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: see [SECURITY.md](SECURITY.md).
