@@ -1,0 +1,26 @@
+name: Missing credit
+description: Report work that is used in ArkChess without complete credit.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report. It will be checked and the credit added.
+  - type: input
+    id: work
+    attributes:
+      label: Original work
+      description: A link to the project or file, and its license if you know it.
+    validations:
+      required: true
+  - type: textarea
+    id: where
+    attributes:
+      label: Where it is in ArkChess
+      description: The file, function or document, and what is alike.
+    validations:
+      required: true
+  - type: textarea
+    id: credit
+    attributes:
+      label: How it should be credited
+      description: Optional. For example the project link or the copyright notice.

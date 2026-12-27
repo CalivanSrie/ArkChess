@@ -10,6 +10,10 @@ The format of network files is not covered: a minor version may need a new netwo
 
 The engine plays exactly like 1.3.0. This version corrects the documents that come with it.
 
+### Added
+
+- An issue form for work that is used here without complete credit, and README notes about credit and about how ArkChess is developed.
+
 ### Fixed
 
 - `THIRD_PARTY_LICENSES.md` now has the notice of Ethereal, the source of the static exchange evaluation, the late move reduction formula and the 960 Chess960 perft positions, and the notices of the libraries built into the Rust standard library.

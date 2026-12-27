@@ -215,6 +215,9 @@ ArkChess builds on the work of many people. Thank you to all of them.
 - [fastchess](https://github.com/Disservin/fastchess) (MIT), used to play test matches between versions, with the [UHO openings](https://www.sp-cc.de/) from the [Stockfish books](https://github.com/official-stockfish/books) collection
 - [Lichess](https://lichess.org/), for the bot platform
 
+> [!NOTE]
+> Some parts of ArkChess may resemble or be adapted from other open source projects. The known sources are credited here and in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). If you find your work here without complete credit, please [open an issue](https://github.com/CalivanSrie/ArkChess/issues/new/choose). It will be checked and the credit added.
+
 ## 📜 License
 
 Copyright (C) 2026 Natthaphak Phongsakhot (ArkadianHaus)
@@ -224,7 +227,9 @@ Copyright (C) 2026 Natthaphak Phongsakhot (ArkadianHaus)
 The binaries include [shakmaty](https://github.com/niklasf/shakmaty) and [shakmaty-syzygy](https://github.com/niklasf/shakmaty/tree/master/shakmaty-syzygy) (GPL-3.0-or-later), code adapted from [Stockfish](https://github.com/official-stockfish/Stockfish) and [Ethereal](https://github.com/AndyGrant/Ethereal) (GPL-3.0-or-later), other Rust crates used under the MIT license, the Rust standard library with the libraries built into it, and, in the static Linux builds, musl and LLVM libunwind. Their notices and license texts are in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
 > [!NOTE]
-> ArkChess is an independent project and is not affiliated with Lichess, Stockfish or Leela Chess Zero. External pull requests are not accepted at the moment; bug reports are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: see [SECURITY.md](SECURITY.md).
+> ArkChess is developed and tested in a private repository and published here when a version is ready, so the history here shows the published changes, not every step. [CHANGELOG.md](CHANGELOG.md) lists what changed in each version.
+>
+> ArkChess is an independent project and is not affiliated with Lichess or with the projects credited above. External pull requests are not accepted at the moment; bug reports are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: see [SECURITY.md](SECURITY.md).
 
 ---
 
