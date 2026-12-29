@@ -11,8 +11,8 @@ publish = false
 build = "build.rs"
 
 [dependencies]
-shakmaty = "=0.30.3"
-shakmaty-syzygy = "=0.28.1"
+shakmaty = "=0.31.0"
+shakmaty-syzygy = "=0.29.0"
 
 [features]
 default = ["embed-net"]
