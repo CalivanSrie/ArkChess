@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::{Activations, Kernel, Tail, BLOCK, FT_SHIFT, GROUP, GROUPS, HALF, L1_SCALE, L2};
 use crate::nnue::{HIDDEN, QA};

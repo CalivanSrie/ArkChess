@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The format of network files is not covered: a minor version may need a new network.
 
-## [1.3.1] - 2026-12-28
+## [1.3.1] - 2026-12-27
 
 The engine plays exactly like 1.3.0. This version corrects the documents that come with it.
 
