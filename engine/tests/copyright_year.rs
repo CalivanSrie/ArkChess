@@ -2,6 +2,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const FIRST_YEAR: i64 = 2026;
+const OWNER_UTC_OFFSET_SECS: i64 = 7 * 3600;
 const OWNER: &str = "Natthaphak Phongsakhot (ArkadianHaus)";
 const FILES: [&str; 2] = ["../README.md", "src/main.rs"];
 
@@ -21,7 +22,11 @@ fn current_year() -> i64 {
         .duration_since(UNIX_EPOCH)
         .expect("clock after 1970")
         .as_secs() as i64;
-    year_from_days(secs.div_euclid(86_400))
+    owner_year(secs)
+}
+
+fn owner_year(unix_secs: i64) -> i64 {
+    year_from_days((unix_secs + OWNER_UTC_OFFSET_SECS).div_euclid(86_400))
 }
 
 fn expected_years(year: i64) -> String {
@@ -54,6 +59,13 @@ fn year_from_days_matches_calendar() {
     assert_eq!(year_from_days(20_454 + 364), 2026);
     assert_eq!(year_from_days(20_454 + 365), 2027);
     assert_eq!(year_from_days(-1), 1969);
+}
+
+#[test]
+fn year_changes_at_midnight_of_the_owner() {
+    let utc_new_year = 20_819 * 86_400;
+    assert_eq!(owner_year(utc_new_year - 7 * 3600 - 1), 2026);
+    assert_eq!(owner_year(utc_new_year - 7 * 3600), 2027);
 }
 
 #[test]

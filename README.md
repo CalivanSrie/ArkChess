@@ -220,7 +220,7 @@ ArkChess builds on the work of many people. Thank you to all of them.
 
 ## 📜 License
 
-Copyright (C) 2026 Natthaphak Phongsakhot (ArkadianHaus)
+Copyright (C) 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 
 [GPL-3.0-or-later](LICENSE). The embedded network `nets/net-002.bin` is distributed under the same license.
 
