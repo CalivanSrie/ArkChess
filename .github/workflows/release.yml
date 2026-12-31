@@ -8,181 +8,12 @@ permissions: {}
 
 jobs:
   build:
-    name: Build ${{ matrix.platform }} ${{ matrix.cpu }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    name: Build
+    uses: ./.github/workflows/build.yml
     permissions:
       contents: read
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - { os: ubuntu-latest, platform: linux, cpu: x86-64, ext: "", target: x86_64-unknown-linux-musl, flags: "-C target-cpu=x86-64 -C target-feature=+crt-static" }
-          - { os: ubuntu-latest, platform: linux, cpu: x86-64-v3, ext: "", target: x86_64-unknown-linux-musl, flags: "-C target-cpu=x86-64-v3 -C target-feature=+crt-static" }
-          - { os: ubuntu-24.04-arm, platform: linux, cpu: arm64, ext: "", target: aarch64-unknown-linux-musl, flags: "-C target-cpu=generic -C target-feature=+crt-static" }
-          - { os: windows-latest, platform: windows, cpu: x86-64, ext: ".exe", target: x86_64-pc-windows-msvc, flags: "-C target-cpu=x86-64 -C target-feature=+crt-static" }
-          - { os: windows-latest, platform: windows, cpu: x86-64-v3, ext: ".exe", target: x86_64-pc-windows-msvc, flags: "-C target-cpu=x86-64-v3 -C target-feature=+crt-static" }
-          - { os: macos-latest, platform: macos, cpu: arm64, ext: "", target: aarch64-apple-darwin, flags: "-C target-cpu=apple-m1" }
-          - { os: macos-latest, platform: macos, cpu: x86-64, ext: "", target: x86_64-apple-darwin, flags: "-C target-cpu=x86-64" }
-    defaults:
-      run:
-        shell: bash
-        working-directory: engine
-    env:
-      CPU: ${{ matrix.cpu }}
-      PLATFORM: ${{ matrix.platform }}
-      EXT: ${{ matrix.ext }}
-      TARGET: ${{ matrix.target }}
-      FLAGS: ${{ matrix.flags }}
-      TAG: ${{ github.ref_name }}
-      NAME: arkchess-${{ github.ref_name }}-${{ matrix.platform }}-${{ matrix.cpu }}
-      CARGO_PROFILE_RELEASE_STRIP: symbols
-      CARGO_PROFILE_RELEASE_DEBUG: "false"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Check version matches tag
-        run: |
-          VERSION="$(grep -m 1 -E '^version = "' Cargo.toml | cut -d '"' -f 2)"
-          echo "Cargo.toml ${VERSION} tag ${TAG}"
-          if [ "$VERSION" != "${TAG#v}" ]; then
-            echo "Tag ${TAG} does not match version ${VERSION} in engine/Cargo.toml" >&2
-            exit 1
-          fi
-      - run: |
-          rustup toolchain install
-          rustup target add "$TARGET"
-      - name: Test
-        env:
-          RUSTFLAGS: ${{ matrix.flags }}
-        run: cargo test --release --locked --target "$TARGET"
-      - name: Build
-        run: |
-          WS_PATH="${GITHUB_WORKSPACE}"
-          CG_PATH="${CARGO_HOME:-$HOME/.cargo}"
-          RU_PATH="${RUSTUP_HOME:-$HOME/.rustup}"
-          if command -v cygpath >/dev/null 2>&1; then
-            WS_PATH="$(cygpath -w "${WS_PATH}")"
-            CG_PATH="$(cygpath -w "${CG_PATH}")"
-            RU_PATH="$(cygpath -w "${RU_PATH}")"
-          fi
-          SEP=$'\x1f'
-          ENCODED=""
-          read -r -a FLAG_WORDS <<<"$FLAGS"
-          for word in "${FLAG_WORDS[@]}"; do
-            ENCODED="${ENCODED}${word}${SEP}"
-          done
-          export CARGO_ENCODED_RUSTFLAGS="${ENCODED}--remap-path-prefix=${WS_PATH}=.${SEP}--remap-path-prefix=${CG_PATH}=cargo${SEP}--remap-path-prefix=${RU_PATH}=rustup"
-          cargo clean
-          cargo build --release --locked --target "$TARGET"
-          rm -rf ../stage ../dist
-          mkdir -p "../stage/${NAME}" ../dist
-          cp "target/${TARGET}/release/arkchess${EXT}" "../stage/${NAME}/arkchess${EXT}"
-          cp ../LICENSE ../THIRD_PARTY_LICENSES.md ../README.md "../stage/${NAME}/"
-      - name: Check binary for build paths
-        run: |
-          BIN="../stage/${NAME}/arkchess${EXT}"
-          WS="${GITHUB_WORKSPACE}"
-          PATTERNS=(-e runneradmin -e /home/runner -e /Users/runner -e "\\Users\\" -e "${WS}" -e "${WS//\\//}")
-          if command -v cygpath >/dev/null 2>&1; then
-            PATTERNS+=(-e "$(cygpath -w "${WS}")" -e "$(cygpath -m "${WS}")" -e "$(cygpath -u "${WS}")")
-          fi
-          check_no_match() {
-            local msg="$1"
-            shift
-            local rc=0
-            LC_ALL=C grep "$@" -- "$BIN" || rc=$?
-            if [ "$rc" -eq 0 ]; then
-              echo "$msg" >&2
-              exit 1
-            elif [ "$rc" -ne 1 ]; then
-              echo "grep failed with exit code ${rc}: ${msg}" >&2
-              exit 1
-            fi
-          }
-          check_no_match "Binary contains build machine paths" -a -i -F -q "${PATTERNS[@]}"
-          check_no_match "Binary contains a Windows runner workspace path" -a -i -E -q -e '[a-z]:[\\/]a[\\/]'
-      - name: Check binary is self-contained
-        run: |
-          BIN="../stage/${NAME}/arkchess${EXT}"
-          if [ "$PLATFORM" = "linux" ]; then
-            command -v file >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y --no-install-recommends file; }
-            file "$BIN" | tee file.txt
-            grep -q 'statically linked\|static-pie linked' file.txt
-            RC=0
-            LC_ALL=C grep -a -q -F -e 'GLIBC_' -e 'ld-linux' -- "$BIN" || RC=$?
-            if [ "$RC" -eq 0 ]; then
-              echo "Linux binary refers to glibc" >&2
-              exit 1
-            elif [ "$RC" -ne 1 ]; then
-              echo "grep failed with exit code ${RC}" >&2
-              exit 1
-            fi
-          elif [ "$PLATFORM" = "macos" ]; then
-            file -b "$BIN" | tee file.txt
-            case "$TARGET" in
-              aarch64-*) grep -q 'arm64' file.txt ;;
-              x86_64-*) grep -q 'x86_64' file.txt ;;
-            esac
-            otool -L "$BIN" | tee libs.txt
-            if tail -n +2 libs.txt | grep -v -E '^[[:space:]]+(/usr/lib/|/System/Library/)'; then
-              echo "macOS binary links libraries outside the system" >&2
-              exit 1
-            fi
-          else
-            RC=0
-            LC_ALL=C grep -a -i -q -E -e 'vcruntime[0-9_]+\.dll' -e 'api-ms-win-crt-' -e 'msvcp[0-9a-z_]*\.dll' -e 'concrt[0-9_]+\.dll' -e 'ucrtbase\.dll' -- "$BIN" || RC=$?
-            if [ "$RC" -eq 0 ]; then
-              echo "Windows binary imports the dynamic C runtime" >&2
-              exit 1
-            elif [ "$RC" -ne 1 ]; then
-              echo "grep failed with exit code ${RC}" >&2
-              exit 1
-            fi
-          fi
-      - name: Third-party notices cover every library in the binary
-        run: bash ../.github/scripts/check-third-party.sh "../stage/${NAME}/arkchess${EXT}"
-      - name: Smoke test built binary
-        run: |
-          BIN="../stage/${NAME}/arkchess${EXT}"
-          VERSION="$("$BIN" --version)"
-          echo "$VERSION"
-          test "$VERSION" = "ArkChess ${TAG#v}"
-          "$BIN" suite 4
-          BENCH="$("$BIN" bench 8 | tail -n 1)"
-          echo "$BENCH"
-          test "$(cut -d ' ' -f 1 <<<"$BENCH")" = 50360
-          OUT="$(printf 'uci\nisready\nquit\n' | "$BIN")"
-          echo "$OUT"
-          grep -q '^uciok' <<<"$OUT"
-          grep -q '^readyok' <<<"$OUT"
-          grep -q '^option name EvalFile type string default <embedded>' <<<"$OUT"
-          grep -q '^option name UCI_Chess960 type check default false' <<<"$OUT"
-      - name: Package (Linux)
-        if: matrix.platform == 'linux'
-        run: |
-          chmod +x "../stage/${NAME}/arkchess"
-          tar --owner=0 --group=0 --numeric-owner -C ../stage -czf "../dist/${NAME}.tar.gz" "${NAME}"
-          tar -tzvf "../dist/${NAME}.tar.gz"
-      - name: Package (macOS)
-        if: matrix.platform == 'macos'
-        run: |
-          chmod +x "../stage/${NAME}/arkchess"
-          COPYFILE_DISABLE=1 tar --uid 0 --gid 0 --numeric-owner -C ../stage -czf "../dist/${NAME}.tar.gz" "${NAME}"
-          tar -tzvf "../dist/${NAME}.tar.gz"
-      - name: Package (Windows)
-        if: matrix.platform == 'windows'
-        shell: pwsh
-        working-directory: .
-        run: |
-          Compress-Archive -Path "stage/$env:NAME" -DestinationPath "dist/$env:NAME.zip" -CompressionLevel Optimal
-          Get-Item "dist/$env:NAME.zip"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: arkchess-${{ matrix.platform }}-${{ matrix.cpu }}
-          path: dist/*
-          if-no-files-found: error
+      id-token: write
+      attestations: write
 
   publish:
     name: Draft release
@@ -191,8 +22,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
-      id-token: write
-      attestations: write
+      attestations: read
     env:
       TAG: ${{ github.ref_name }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -207,6 +37,12 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: Archives were signed by the build workflow
+        if: ${{ !github.event.repository.private }}
+        run: |
+          for f in dist/arkchess-*.tar.gz dist/arkchess-*.zip; do
+            gh attestation verify "$f" --repo "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/build.yml" --source-ref "refs/tags/$TAG"
+          done
       - name: Release notes
         run: |
           VERSION="${TAG#v}"
@@ -242,22 +78,16 @@ jobs:
             printf '(Get-FileHash .\\%s -Algorithm SHA256).Hash.ToLower()\n' "arkchess-${TAG}-windows-x86-64-v3.zip"
             echo '```'
             echo
-            echo "Check that an archive was built by this repository's release workflow with the [GitHub CLI](https://cli.github.com/):"
+            echo "Check that an archive was built by this repository's build workflow with the [GitHub CLI](https://cli.github.com/):"
             echo
             echo '```sh'
-            printf 'gh attestation verify %s --repo %s\n' "arkchess-${TAG}-linux-x86-64-v3.tar.gz" "$GH_REPO"
+            printf 'gh attestation verify %s --repo %s --signer-workflow %s/.github/workflows/build.yml\n' "arkchess-${TAG}-linux-x86-64-v3.tar.gz" "$GH_REPO" "$GH_REPO"
             echo '```'
             echo
             echo "## Changes"
             cat changes.md
           } > notes.md
           cat notes.md
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        if: ${{ !github.event.repository.private }}
-        with:
-          subject-path: |
-            dist/arkchess-*.tar.gz
-            dist/arkchess-*.zip
       - name: Checksums and draft release
         working-directory: dist
         run: |
