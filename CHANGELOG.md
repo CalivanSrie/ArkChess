@@ -10,7 +10,7 @@ The format of network files is not covered: a minor version may need a new netwo
 
 ### Changed
 
-- Release archives are built and signed in a separate reusable workflow, `build.yml`. Verify them with `gh attestation verify <archive> --repo CalivanSrie/ArkChess --signer-workflow CalivanSrie/ArkChess/.github/workflows/build.yml`.
+- Release archives are built and signed in a separate reusable workflow, `build.yml`. Verify them with `gh attestation verify <archive> --repo CalivanSrie/ArkChess --signer-workflow CalivanSrie/ArkChess/.github/workflows/build.yml --source-ref refs/tags/<version tag>`.
 
 ## [1.3.1] - 2026-12-27
 

@@ -197,6 +197,14 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: Exactly the archives of this workflow
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          for build in linux-arm64.tar.gz linux-x86-64-v3.tar.gz linux-x86-64.tar.gz macos-arm64.tar.gz macos-x86-64.tar.gz windows-x86-64-v3.zip windows-x86-64.zip; do
+            echo "arkchess-${TAG}-${build}"
+          done | LC_ALL=C sort > expected.txt
+          find dist -mindepth 1 -printf '%P\n' | LC_ALL=C sort | diff expected.txt -
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         if: ${{ !github.event.repository.private }}
         with:

@@ -81,7 +81,7 @@ jobs:
             echo "Check that an archive was built by this repository's build workflow with the [GitHub CLI](https://cli.github.com/):"
             echo
             echo '```sh'
-            printf 'gh attestation verify %s --repo %s --signer-workflow %s/.github/workflows/build.yml\n' "arkchess-${TAG}-linux-x86-64-v3.tar.gz" "$GH_REPO" "$GH_REPO"
+            printf 'gh attestation verify %s --repo %s --signer-workflow %s/.github/workflows/build.yml --source-ref refs/tags/%s\n' "arkchess-${TAG}-linux-x86-64-v3.tar.gz" "$GH_REPO" "$GH_REPO" "$TAG"
             echo '```'
             echo
             echo "## Changes"
