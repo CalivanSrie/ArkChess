@@ -1,3 +1,6 @@
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 use crate::bitboard::{
     bishop_attacks, king_attacks, knight_attacks, pawn_attacks, rook_attacks, sq_bb, sq_file,
     sq_to_str, str_to_sq, Bitboard, BISHOP, BLACK, KING, KNIGHT, PAWN, QUEEN, RANK_1, RANK_8, ROOK,
@@ -610,10 +613,7 @@ impl Board {
             return true;
         }
         let ortho = (self.pieces[ROOK] | self.pieces[QUEEN]) & them;
-        if (rook_attacks(sq, occ) & ortho) != 0 {
-            return true;
-        }
-        false
+        (rook_attacks(sq, occ) & ortho) != 0
     }
 
     #[inline]
@@ -720,8 +720,8 @@ impl Board {
         if king_moved {
             keep &= !(3 << (self.side * 2));
         }
-        for idx in 0..4 {
-            let rook_sq = self.castle_rooks[idx] as usize;
+        for (idx, &rook) in self.castle_rooks.iter().enumerate() {
+            let rook_sq = rook as usize;
             if keep & (1 << idx) != 0 && (rook_sq == from || rook_sq == to) {
                 keep &= !(1 << idx);
             }

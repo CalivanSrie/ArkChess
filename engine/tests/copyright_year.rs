@@ -4,7 +4,22 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const FIRST_YEAR: i64 = 2026;
 const OWNER_UTC_OFFSET_SECS: i64 = 7 * 3600;
 const OWNER: &str = "Natthaphak Phongsakhot (ArkadianHaus)";
-const FILES: [&str; 2] = ["../README.md", "src/main.rs"];
+const FILES: [&str; 14] = [
+    "../README.md",
+    "src/board.rs",
+    "src/kernels/avx2.rs",
+    "src/kernels/mod.rs",
+    "src/kernels/neon.rs",
+    "src/kernels/portable.rs",
+    "src/kernels/sse2.rs",
+    "src/layers.rs",
+    "src/main.rs",
+    "src/movegen.rs",
+    "src/nnue.rs",
+    "src/search.rs",
+    "src/uci.rs",
+    "tests/huge_pages.rs",
+];
 
 fn year_from_days(days: i64) -> i64 {
     let z = days + 719_468;

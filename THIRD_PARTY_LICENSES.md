@@ -13,25 +13,25 @@ ArkChess is licensed under GPL-3.0-or-later (see [LICENSE](LICENSE)). The ArkChe
 | [once_cell](https://crates.io/crates/once_cell/1.21.4) | 1.21.4 | MIT OR Apache-2.0 | MIT |
 | [pin-project-lite](https://crates.io/crates/pin-project-lite/0.2.19) | 0.2.19 | Apache-2.0 OR MIT | MIT |
 | [rustc-hash](https://crates.io/crates/rustc-hash/2.1.4) | 2.1.4 | Apache-2.0 OR MIT | MIT |
-| [shakmaty](https://crates.io/crates/shakmaty/0.30.3) | 0.30.3 | GPL-3.0-or-later | GPL-3.0-or-later |
-| [shakmaty-syzygy](https://crates.io/crates/shakmaty-syzygy/0.28.1) | 0.28.1 | GPL-3.0-or-later | GPL-3.0-or-later |
+| [shakmaty](https://crates.io/crates/shakmaty/0.31.0) | 0.31.0 | GPL-3.0-or-later | GPL-3.0-or-later |
+| [shakmaty-syzygy](https://crates.io/crates/shakmaty-syzygy/0.29.0) | 0.29.0 | GPL-3.0-or-later | GPL-3.0-or-later |
 | [tracing](https://crates.io/crates/tracing/0.1.44) | 0.1.44 | MIT | MIT |
 | [tracing-core](https://crates.io/crates/tracing-core/0.1.36) | 0.1.36 | MIT | MIT |
 
-The binaries also contain the standard library of Rust 1.98.0, licensed under MIT OR Apache-2.0 and used here under MIT, and the libraries built into it:
+The binaries also contain the standard library of Rust 1.101.0, licensed under MIT OR Apache-2.0 and used here under MIT, and the libraries built into it:
 
 | Library in the Rust standard library | Version | Binaries | License | Used under |
 |---|---|---|---|---|
-| [addr2line](https://crates.io/crates/addr2line/0.25.1) | 0.25.1 | Linux, macOS | Apache-2.0 OR MIT | MIT |
+| [addr2line](https://crates.io/crates/addr2line/0.27.1) | 0.27.1 | Linux, macOS | Apache-2.0 OR MIT | MIT |
 | [adler2](https://crates.io/crates/adler2/2.0.1) | 2.0.1 | Linux, macOS | 0BSD OR MIT OR Apache-2.0 | MIT |
 | [cfg-if](https://crates.io/crates/cfg-if/1.0.4) | 1.0.4 | all | MIT OR Apache-2.0 | MIT |
-| [gimli](https://crates.io/crates/gimli/0.32.3) | 0.32.3 | Linux, macOS | MIT OR Apache-2.0 | MIT |
+| [gimli](https://crates.io/crates/gimli/0.34.0) | 0.34.0 | Linux, macOS | MIT OR Apache-2.0 | MIT |
 | [hashbrown](https://crates.io/crates/hashbrown/0.17.1) | 0.17.1 | all | MIT OR Apache-2.0 | MIT |
-| [libc](https://crates.io/crates/libc/0.2.185) | 0.2.185 | Linux, macOS | MIT OR Apache-2.0 | MIT |
-| [memchr](https://crates.io/crates/memchr/2.7.6) | 2.7.6 | Linux, macOS | Unlicense OR MIT | MIT |
-| [miniz_oxide](https://crates.io/crates/miniz_oxide/0.8.9) | 0.8.9 | Linux, macOS | MIT OR Zlib OR Apache-2.0 | MIT |
-| [object](https://crates.io/crates/object/0.37.3) | 0.37.3 | Linux, macOS | Apache-2.0 OR MIT | MIT |
-| [rustc-demangle](https://crates.io/crates/rustc-demangle/0.1.27) | 0.1.27 | all | MIT OR Apache-2.0 | MIT |
+| [libc](https://crates.io/crates/libc/0.2.191) | 0.2.191 | Linux, macOS | MIT OR Apache-2.0 | MIT |
+| [memchr](https://crates.io/crates/memchr/2.8.3) | 2.8.3 | Linux, macOS | Unlicense OR MIT | MIT |
+| [miniz_oxide](https://crates.io/crates/miniz_oxide/0.9.1) | 0.9.1 | Linux, macOS | MIT OR Zlib OR Apache-2.0 | MIT |
+| [object](https://crates.io/crates/object/0.39.1) | 0.39.1 | Linux, macOS | Apache-2.0 OR MIT | MIT |
+| [rustc-demangle](https://crates.io/crates/rustc-demangle/0.1.28) | 0.1.28 | all | MIT OR Apache-2.0 | MIT |
 
 The Rust standard library also includes code from the backtrace and Crossbeam projects (MIT OR Apache-2.0, used here under MIT), compiler-builtins and libm (MIT AND Apache-2.0 WITH LLVM-exception) and tables made from the Unicode Character Database (Unicode-3.0). The notices of all these parts are in the sections that name them below.
 
@@ -39,10 +39,10 @@ The Linux binaries are statically linked with [musl](https://musl.libc.org/) (MI
 
 ## GNU General Public License v3.0 or later (GPL-3.0-or-later)
 
-Used by: shakmaty 0.30.3, shakmaty-syzygy 0.28.1
+Used by: shakmaty 0.31.0, shakmaty-syzygy 0.29.0
 
-- shakmaty 0.30.3: "shakmaty is licensed under the GPL-3.0 (or any later version at your option)."
-- shakmaty-syzygy 0.28.1: "shakmaty-syzygy is licensed under the GPL-3.0 (or any later version at your option)."
+- shakmaty 0.31.0: "shakmaty is licensed under the GPL-3.0 (or any later version at your option)."
+- shakmaty-syzygy 0.29.0: "shakmaty-syzygy is licensed under the GPL-3.0 (or any later version at your option)."
 
 These crates do not ship a license file. The full text of the GNU General Public License version 3 is in [LICENSE](LICENSE).
 
@@ -190,7 +190,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## MIT License (MIT)
 
-Used by: libc 0.2.191, libc 0.2.185 (Rust standard library)
+Used by: libc 0.2.191, libc 0.2.191 (Rust standard library)
 
 ````text
 Copyright (c) The Rust Project Developers
@@ -342,7 +342,7 @@ SOFTWARE.
 
 ## MIT License (MIT)
 
-Used by: byteorder 1.5.1, memchr 2.7.6 (Rust standard library)
+Used by: byteorder 1.5.1, memchr 2.8.3 (Rust standard library)
 
 ````text
 The MIT License (MIT)
@@ -402,7 +402,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## MIT License (MIT)
 
-Used by: addr2line 0.25.1 (Rust standard library)
+Used by: addr2line 0.27.1 (Rust standard library)
 
 ````text
 Copyright (c) 2016-2018 The gimli Developers
@@ -434,7 +434,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## MIT License (MIT)
 
-Used by: cfg-if 1.0.4 (Rust standard library), rustc-demangle 0.1.27 (Rust standard library), backtrace (Rust standard library)
+Used by: cfg-if 1.0.4 (Rust standard library), rustc-demangle 0.1.28 (Rust standard library), backtrace (Rust standard library)
 
 ````text
 Copyright (c) 2014 Alex Crichton
@@ -466,7 +466,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## MIT License (MIT)
 
-Used by: gimli 0.32.3 (Rust standard library)
+Used by: gimli 0.34.0 (Rust standard library)
 
 ````text
 Copyright (c) 2015 The Rust Project Developers
@@ -530,7 +530,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## MIT License (MIT)
 
-Used by: miniz_oxide 0.8.9 (Rust standard library)
+Used by: miniz_oxide 0.9.1 (Rust standard library)
 
 ````text
 MIT License
@@ -561,7 +561,7 @@ SOFTWARE.
 
 ## MIT License (MIT)
 
-Used by: object 0.37.3 (Rust standard library)
+Used by: object 0.39.1 (Rust standard library)
 
 ````text
 Copyright (c) 2015 The Gimli Developers

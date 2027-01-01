@@ -137,11 +137,8 @@ jobs:
           CARGO_TARGET_DIR: target-asm-musl-x86-64-v3
           RUSTFLAGS: -C target-cpu=x86-64-v3 -C target-feature=+crt-static
         run: |
-          cargo rustc --release --locked --bin arkchess --target x86_64-unknown-linux-musl -- --emit asm
-          shopt -s nullglob
-          ASM=("${CARGO_TARGET_DIR}"/x86_64-unknown-linux-musl/release/deps/arkchess*.s)
-          test "${#ASM[@]}" -eq 1
-          bash ../.github/scripts/check-early-cpu-asm.sh "${ASM[0]}"
+          cargo rustc --release --locked --bin arkchess --target x86_64-unknown-linux-musl -- --emit asm=early-cpu.s
+          bash ../.github/scripts/check-early-cpu-asm.sh early-cpu.s
       - name: cargo test (static musl, as released)
         env:
           CARGO_TARGET_DIR: target-musl-x86-64
@@ -242,11 +239,8 @@ jobs:
           CARGO_TARGET_DIR: target-asm-x86-64-v3
           RUSTFLAGS: -C target-cpu=x86-64-v3 -C target-feature=+crt-static
         run: |
-          cargo rustc --release --locked --bin arkchess --target x86_64-pc-windows-msvc -- --emit asm
-          shopt -s nullglob
-          ASM=("${CARGO_TARGET_DIR}"/x86_64-pc-windows-msvc/release/deps/arkchess*.s)
-          test "${#ASM[@]}" -eq 1
-          bash ../.github/scripts/check-early-cpu-asm.sh "${ASM[0]}"
+          cargo rustc --release --locked --bin arkchess --target x86_64-pc-windows-msvc -- --emit asm=early-cpu.s
+          bash ../.github/scripts/check-early-cpu-asm.sh early-cpu.s
       - name: x86-64 and x86-64-v3 builds give the same bench on this runner
         run: |
           V1="$(cygpath -w "${PWD}/target-x86-64/x86_64-pc-windows-msvc/release/arkchess.exe")"
