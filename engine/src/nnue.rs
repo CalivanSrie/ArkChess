@@ -1,3 +1,6 @@
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -896,15 +899,15 @@ mod tests {
             }
         }
         let l0b_base = INPUT_SIZE * HIDDEN;
-        for j in 0..HIDDEN {
-            assert_eq!(net.l0b[j], layout_value(l0b_base + j), "l0b[{}]", j);
+        for (j, &value) in net.l0b.iter().enumerate() {
+            assert_eq!(value, layout_value(l0b_base + j), "l0b[{}]", j);
         }
         let l1w_base = l0b_base + HIDDEN;
-        for bucket in 0..OUTPUT_BUCKETS {
-            for half in 0..2 {
-                for j in 0..HIDDEN {
+        for (bucket, halves) in net.l1w.iter().enumerate() {
+            for (half, weights) in halves.iter().enumerate() {
+                for (j, &value) in weights.iter().enumerate() {
                     assert_eq!(
-                        net.l1w[bucket][half][j],
+                        value,
                         layout_value(l1w_base + (bucket * 2 + half) * HIDDEN + j),
                         "l1w[{}][{}][{}]",
                         bucket,
@@ -916,8 +919,8 @@ mod tests {
         }
         let l1b_base = l1w_base + OUTPUT_BUCKETS * 2 * HIDDEN;
         assert_eq!(l1b_base + OUTPUT_BUCKETS, RAW_I16_COUNT);
-        for bucket in 0..OUTPUT_BUCKETS {
-            assert_eq!(net.l1b[bucket], layout_value(l1b_base + bucket));
+        for (bucket, &value) in net.l1b.iter().enumerate() {
+            assert_eq!(value, layout_value(l1b_base + bucket));
         }
         assert_eq!(net.fast_ok, weights_fit_i16(&net.l1w));
     }
@@ -1083,10 +1086,8 @@ mod tests {
 
         for case in 0..10_000 {
             let mut acc = Accumulator::zeroed();
-            for side in 0..2 {
-                for v in acc.side[side].iter_mut() {
-                    *v = rng.next_range(-300, 599);
-                }
+            for v in acc.side.iter_mut().flatten() {
+                *v = rng.next_range(-300, 599);
             }
 
             let bucket = case % OUTPUT_BUCKETS;

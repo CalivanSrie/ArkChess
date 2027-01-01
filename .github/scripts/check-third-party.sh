@@ -35,7 +35,7 @@ while read -r name version; do
   fi
 done <<<"$crates"
 
-if ! embedded="$(LC_ALL=C grep -aoE '/rust/deps[/\\]+[A-Za-z0-9_-]+-[0-9]+\.[0-9]+\.[0-9]+' "$binary" \
+if ! embedded="$(LC_ALL=C grep -aoE '/(rust/deps|cargo/registry/[0-9a-f]+)[/\\]+[A-Za-z0-9_-]+-[0-9]+\.[0-9]+\.[0-9]+' "$binary" \
   | sed -E 's/^.*[\\/]([A-Za-z0-9_-]+)-([0-9.]+)$/\1 \2/' | sort -u)"; then
   echo "no libraries of the Rust standard library found in ${binary}" >&2
   exit 1

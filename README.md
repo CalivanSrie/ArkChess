@@ -8,7 +8,7 @@
 [![Release](https://img.shields.io/github/v/release/CalivanSrie/ArkChess?label=release&color=blue)](https://github.com/CalivanSrie/ArkChess/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/CalivanSrie/ArkChess/total?color=brightgreen)](https://github.com/CalivanSrie/ArkChess/releases)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
-[![Rust 1.98](https://img.shields.io/badge/rust-1.98-orange?logo=rust)](engine/rust-toolchain.toml)
+[![Rust 1.101](https://img.shields.io/badge/rust-1.101-orange?logo=rust)](engine/rust-toolchain.toml)
 [![Lichess: ArkChessBot](https://img.shields.io/badge/lichess-ArkChessBot-black?logo=lichess)](https://lichess.org/@/ArkChessBot)
 
 ♙ ♘ ♗ ♖ ♕ ♔ ♚ ♛ ♜ ♝ ♞ ♟&#xFE0E;
@@ -58,7 +58,7 @@
 
 ### 📦 Download
 
-[Releases](https://github.com/CalivanSrie/ArkChess/releases) contain archives for Windows (`.zip`), Linux and macOS (`.tar.gz`) with the network already embedded. Each archive holds the `arkchess` binary (`arkchess.exe` on Windows), `LICENSE`, `THIRD_PARTY_LICENSES.md` and `README.md`. Archive names include the release tag, for example `arkchess-v1.3.1-linux-x86-64-v3.tar.gz` for version 1.3.1. `SHA256SUMS.txt` lists the SHA-256 of each archive.
+[Releases](https://github.com/CalivanSrie/ArkChess/releases) contain archives for Windows (`.zip`), Linux and macOS (`.tar.gz`) with the network already embedded. Each archive holds the `arkchess` binary (`arkchess.exe` on Windows), `LICENSE`, `THIRD_PARTY_LICENSES.md` and `README.md`. Archive names include the release tag, for example `arkchess-v1.3.2-linux-x86-64-v3.tar.gz` for version 1.3.2. `SHA256SUMS.txt` lists the SHA-256 of each archive.
 
 The binaries are self-contained: the Linux builds are static executables that run on any Linux distribution, including Alpine and older releases, the Windows builds include the C runtime, so no Visual C++ Redistributable is needed, and the macOS builds only use libraries that come with macOS.
 
@@ -78,9 +78,9 @@ Pick the build for your system:
 Linux and macOS:
 
 ```bash
-grep ' arkchess-v1.3.1-linux-x86-64-v3.tar.gz$' SHA256SUMS.txt | sha256sum -c -
-tar -xzf arkchess-v1.3.1-linux-x86-64-v3.tar.gz
-./arkchess-v1.3.1-linux-x86-64-v3/arkchess --version
+grep ' arkchess-v1.3.2-linux-x86-64-v3.tar.gz$' SHA256SUMS.txt | sha256sum -c -
+tar -xzf arkchess-v1.3.2-linux-x86-64-v3.tar.gz
+./arkchess-v1.3.2-linux-x86-64-v3/arkchess --version
 ```
 
 On macOS use `shasum -a 256 -c -` instead of `sha256sum -c -`.
@@ -88,19 +88,19 @@ On macOS use `shasum -a 256 -c -` instead of `sha256sum -c -`.
 Windows (PowerShell):
 
 ```powershell
-(Get-FileHash .\arkchess-v1.3.1-windows-x86-64-v3.zip -Algorithm SHA256).Hash.ToLower()
-Expand-Archive .\arkchess-v1.3.1-windows-x86-64-v3.zip -DestinationPath .
-.\arkchess-v1.3.1-windows-x86-64-v3\arkchess.exe --version
+(Get-FileHash .\arkchess-v1.3.2-windows-x86-64-v3.zip -Algorithm SHA256).Hash.ToLower()
+Expand-Archive .\arkchess-v1.3.2-windows-x86-64-v3.zip -DestinationPath .
+.\arkchess-v1.3.2-windows-x86-64-v3\arkchess.exe --version
 ```
 
 > [!IMPORTANT]
 > On Windows, compare the printed hash with the line for the same file in `SHA256SUMS.txt` before extracting.
 
 > [!WARNING]
-> The macOS binaries are not notarized by Apple, so macOS blocks them the first time. After checking the SHA-256, remove the quarantine flag before running: `xattr -d com.apple.quarantine arkchess-v1.3.1-macos-arm64/arkchess`. Alternatively, try to open it once, then choose **Open Anyway** in **System Settings → Privacy & Security**.
+> The macOS binaries are not notarized by Apple, so macOS blocks them the first time. After checking the SHA-256, remove the quarantine flag before running: `xattr -d com.apple.quarantine arkchess-v1.3.2-macos-arm64/arkchess`. Alternatively, try to open it once, then choose **Open Anyway** in **System Settings → Privacy & Security**.
 
 > [!NOTE]
-> Archives from version 1.0.1 onwards also carry a build provenance attestation from GitHub Actions. With the [GitHub CLI](https://cli.github.com/) you can check that an archive was built by this repository's release workflow: `gh attestation verify arkchess-v1.3.1-linux-x86-64-v3.tar.gz --repo CalivanSrie/ArkChess`.
+> Archives from version 1.0.1 onwards also carry a build provenance attestation from GitHub Actions. With the [GitHub CLI](https://cli.github.com/) you can check that an archive was built by this repository: `gh attestation verify arkchess-v1.3.2-linux-x86-64-v3.tar.gz --repo CalivanSrie/ArkChess --signer-workflow CalivanSrie/ArkChess/.github/workflows/build.yml --source-ref refs/tags/v1.3.2`. For versions before 1.3.2, leave out `--signer-workflow` and its value.
 
 ### 🔨 Build
 

@@ -6,11 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The format of network files is not covered: a minor version may need a new network.
 
-## [Unreleased]
+## [1.3.2] - 2027-01-02
+
+The engine plays exactly like 1.3.1. This version updates the compiler and the tablebase library, and changes how release archives are built and signed.
 
 ### Changed
 
-- Release archives are built and signed in a separate reusable workflow, `build.yml`. Verify them with `gh attestation verify <archive> --repo CalivanSrie/ArkChess --signer-workflow CalivanSrie/ArkChess/.github/workflows/build.yml --source-ref refs/tags/<version tag>`.
+- Release archives are built and signed in a separate reusable workflow, `build.yml`. Verify them with `gh attestation verify <archive> --repo CalivanSrie/ArkChess --signer-workflow CalivanSrie/ArkChess/.github/workflows/build.yml --source-ref refs/tags/v1.3.2`.
+- Built with Rust 1.101.0 (was 1.98.0), shakmaty 0.31.0 (was 0.30.3) and shakmaty-syzygy 0.29.0 (was 0.28.1).
+- `THIRD_PARTY_LICENSES.md` lists the versions of the libraries in these binaries.
+- More source files start with a copyright line and an SPDX license identifier.
 
 ## [1.3.1] - 2026-12-27
 
